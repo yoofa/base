@@ -302,7 +302,6 @@ if (is_android) {
         deps = []
       }
 
-      no_build_hooks = true
       not_needed([ "android_manifest" ])
     }
   }
@@ -325,8 +324,6 @@ if (is_android) {
       if (!defined(deps)) {
         deps = []
       }
-
-      no_build_hooks = true
     }
   }
 
@@ -348,8 +345,6 @@ if (is_android) {
       if (!defined(deps)) {
         deps = []
       }
-
-      no_build_hooks = true
     }
   }
 }

@@ -58,9 +58,7 @@ class ClassLoader {
 
 static ClassLoader* g_class_loader = nullptr;
 
-jclass ResolveClass(JNIEnv* env,
-                    const char* class_name,
-                    const char* /*unused*/) {
+jclass ResolveClass(JNIEnv* env, const char* class_name) {
   AVE_CHECK(g_class_loader);
   return static_cast<jclass>(
       g_class_loader->FindClass(env, class_name).Release());

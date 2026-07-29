@@ -8,6 +8,8 @@
 #include <jni.h>
 #include <string>
 
+#include "jni_string.h"
+
 #include "base/logging.h"
 #include "jni_headers/base/android/generated_base_jni/Logging_jni.h"
 

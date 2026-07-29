@@ -35,7 +35,6 @@ if (is_android) {
       "java/io/github/yoofa/Logging.java",
     ]
     namespace = "ave::jni"
-    jni_generator_include = "//base/android/jni/jni_generator_helper.h"
   }
 
   ave_library("ave_jni") {
