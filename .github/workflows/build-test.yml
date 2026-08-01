@@ -1,0 +1,32 @@
+name: Build and Test
+
+on:
+  push:
+    branches: [ master, main ]
+  pull_request:
+    branches: [ master, main ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/yoofa/ave-ci:latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Build and Test
+        uses: yoofa/ave-ci/actions/build-test@main
+        with:
+          project_path: 'base'
+          linux_unittest_target: 'base_unittests'
+          linux_gn_args: 'is_debug=true'
+
+
+
+
+
