@@ -11,13 +11,14 @@ static jlong JNI_MdnsManagerBridge_CreateForJava(
     JNIEnv* env,
     const jni_zero::JavaRef<jobject>& java_manager) {
   auto manager =
-      base::net::mdns::CreateAndroidMdnsManagerFromJava(env, java_manager);
+      ave::base::net::mdns::CreateAndroidMdnsManagerFromJava(env, java_manager);
   return reinterpret_cast<jlong>(manager.release());
 }
 
 static void JNI_MdnsManagerBridge_Destroy(JNIEnv* /*env*/,
                                           jlong native_mdns_manager) {
-  delete reinterpret_cast<base::net::mdns::MdnsManager*>(native_mdns_manager);
+  delete reinterpret_cast<ave::base::net::mdns::MdnsManager*>(
+      native_mdns_manager);
 }
 
 static void JNI_MdnsManagerBridge_OnRegistrationResult(

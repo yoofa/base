@@ -58,8 +58,6 @@ public final class MdnsManager implements AutoCloseable {
     // operations by listener identity rather than by a numeric handle.
     private final Map<Long, NsdManager.RegistrationListener> nativeRegistrations =
             new ConcurrentHashMap<>();
-    private final Map<Long, NsdManager.DiscoveryListener> nativeDiscoveries =
-            new ConcurrentHashMap<>();
     private long nativeMdnsManager;
 
     private MdnsManager(Context context) {

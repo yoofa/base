@@ -16,7 +16,7 @@
 
 #include <jni.h>
 
-#include "third_party/jni_zero/java_refs.h"
+#include "third_party/jni_zero/jni_zero.h"
 
 namespace ave {
 namespace jni {

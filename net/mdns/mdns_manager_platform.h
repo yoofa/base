@@ -7,7 +7,7 @@
 
 #if defined(__ANDROID__)
 #include <jni.h>
-#include "third_party/jni_zero/java_refs.h"
+#include "third_party/jni_zero/jni_zero.h"
 #endif
 
 #include "base/net/mdns/mdns_manager.h"

@@ -58,17 +58,22 @@ ave_library("mdns") {
     "mdns/mdns_manager.h",
     "mdns/mdns_manager_platform.h",
   ]
-  if (is_android) {
-    sources += [ "mdns/mdns_manager_android.cc" ]
-  } else {
-    sources += [ "mdns/mdns_manager_linux.cc" ]
-  }
   deps = [
     ":async_socket",
     ":net",
     "//base:task_util",
     "//third_party/mdns",
   ]
+  if (is_android) {
+    sources += [ "mdns/mdns_manager_android.cc" ]
+    deps += [
+      "//base/android:generated_base_jni",
+      "//base/android:jvm",
+      "//third_party/jni_zero",
+    ]
+  } else {
+    sources += [ "mdns/mdns_manager_linux.cc" ]
+  }
 }
 
 ave_library("net_utils") {

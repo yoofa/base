@@ -42,22 +42,34 @@ if (is_android) {
     namespace = "ave::jni"
   }
 
+  ave_library("jvm") {
+    sources = [
+      "jni/jvm.cc",
+      "jni/jvm.h",
+    ]
+    deps = [
+      "//base:checks",
+      "//base:logging",
+      "//third_party/jni_zero",
+    ]
+  }
+
   ave_library("ave_jni") {
     visibility = [ "*" ]
     sources = [
       "jni/ave_config_jni.cc",
       "jni/class_loader.cc",
       "jni/class_loader.h",
-      "jni/jvm.cc",
-      "jni/jvm.h",
       "jni/logging_jni.cc",
       "jni/mdns_manager_jni.cc",
     ]
+    public_deps = [ ":jvm" ]
     deps = [
       ":generated_base_jni",
       "//base:ave_config",
       "//base:checks",
       "//base:logging",
+      "//base/net:mdns",
       "//third_party/jni_zero",
     ]
   }
