@@ -52,6 +52,25 @@ ave_library("async_socket") {
   ]
 }
 
+ave_library("mdns") {
+  sources = [
+    "mdns/mdns_manager.cc",
+    "mdns/mdns_manager.h",
+    "mdns/mdns_manager_platform.h",
+  ]
+  if (is_android) {
+    sources += [ "mdns/mdns_manager_android.cc" ]
+  } else {
+    sources += [ "mdns/mdns_manager_linux.cc" ]
+  }
+  deps = [
+    ":async_socket",
+    ":net",
+    "//base:task_util",
+    "//third_party/mdns",
+  ]
+}
+
 ave_library("net_utils") {
   sources = [
     "utils.cc",
@@ -90,6 +109,7 @@ ave_source_set("base_net_unittests_source") {
     "async_socket_unittest.cc",
     "async_tcp_socket_unittest.cc",
     "ip_address_unittest.cc",
+    "mdns/mdns_manager_unittest.cc",
     "network_thread_unittest.cc",
     "socket_address_unittest.cc",
     "socket_thread_unittest.cc",
@@ -97,6 +117,7 @@ ave_source_set("base_net_unittests_source") {
   ]
   deps = [
     ":async_socket",
+    ":mdns",
     ":net",
     ":net_utils",
     "//test:test_support",
@@ -143,4 +164,9 @@ ave_executable("socket_thread_example") {
     ":async_socket",
     "//base:logging",
   ]
+}
+
+ave_executable("ave_mdns") {
+  sources = [ "mdns/example/ave_mdns.cc" ]
+  deps = [ ":mdns" ]
 }

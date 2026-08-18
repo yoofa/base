@@ -18,6 +18,9 @@ if (is_android) {
       "java/io/github/yoofa/ContextUtils.java",
       "java/io/github/yoofa/Loggable.java",
       "java/io/github/yoofa/Logging.java",
+      "java/io/github/yoofa/MdnsManager.java",
+      "java/io/github/yoofa/MdnsManagerBridge.java",
+      "java/io/github/yoofa/MdnsServiceInfo.java",
       "java/io/github/yoofa/Size.java",
       "java/io/github/yoofa/ThreadUtils.java",
     ]
@@ -33,6 +36,8 @@ if (is_android) {
       "java/io/github/yoofa/AveClassLoader.java",
       "java/io/github/yoofa/AveConfig.java",
       "java/io/github/yoofa/Logging.java",
+      "java/io/github/yoofa/MdnsManager.java",
+      "java/io/github/yoofa/MdnsManagerBridge.java",
     ]
     namespace = "ave::jni"
   }
@@ -46,6 +51,7 @@ if (is_android) {
       "jni/jvm.cc",
       "jni/jvm.h",
       "jni/logging_jni.cc",
+      "jni/mdns_manager_jni.cc",
     ]
     deps = [
       ":generated_base_jni",
