@@ -45,3 +45,13 @@ ave_library("data_source_tests") {
     "//test:test_support",
   ]
 }
+
+ave_source_set("http_source_unittests") {
+  testonly = true
+  sources = [ "http_source_unittest.cc" ]
+  deps = [
+    ":http_source",
+    "//base/net:http_api",
+    "//test:test_support",
+  ]
+}

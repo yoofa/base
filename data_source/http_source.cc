@@ -27,6 +27,22 @@ HTTPSource::HTTPSource(std::shared_ptr<net::HTTPConnection> connection)
       cached_size_valid_(false),
       cached_size_(0LL) {}
 
+HTTPSource::HTTPSource(std::shared_ptr<net::HTTPConnection> connection,
+                       std::string uri,
+                       std::unordered_map<std::string, std::string> headers)
+    : HTTPSource(std::move(connection)) {
+  last_uri_ = std::move(uri);
+  last_headers_ = std::move(headers);
+  connect_pending_ = true;
+}
+
+status_t HTTPSource::EnsureConnected() {
+  if (connect_pending_) {
+    init_check_ = Connect(last_uri_.c_str(), last_headers_, 0);
+  }
+  return init_check_;
+}
+
 HTTPSource::~HTTPSource() = default;
 
 status_t HTTPSource::ReconnectAtOffset(off64_t offset) {
@@ -37,6 +53,7 @@ status_t HTTPSource::Connect(
     const char* uri,
     const std::unordered_map<std::string, std::string>& headers,
     off64_t /* offset */) {
+  connect_pending_ = false;
   if (init_check_ != OK) {
     return init_check_;
   }
@@ -67,6 +84,8 @@ status_t HTTPSource::Connect(
 }
 
 void HTTPSource::Disconnect() {
+  connect_pending_ = false;
+  cached_size_valid_ = false;
   name_ = std::string("HTTPSource<disconnected>");
   if (init_check_ != OK) {
     return;
@@ -79,8 +98,8 @@ status_t HTTPSource::InitCheck() const {
 }
 
 ssize_t HTTPSource::ReadAt(off64_t offset, void* data, size_t size) {
-  if (init_check_ != OK) {
-    return init_check_;
+  if (const status_t status = EnsureConnected(); status != OK) {
+    return status;
   }
   int64_t start_time_us = base::TimeMicros();
   size_t num_bytes_read = 0;
@@ -103,13 +122,13 @@ ssize_t HTTPSource::ReadAt(off64_t offset, void* data, size_t size) {
 }
 
 status_t HTTPSource::GetSize(off64_t* size) {
-  if (init_check_ != OK) {
-    return init_check_;
+  if (const status_t status = EnsureConnected(); status != OK) {
+    return status;
   }
 
   if (!cached_size_valid_) {
     cached_size_ = http_connection_->GetSize();
-    cached_size_valid_ = true;
+    cached_size_valid_ = cached_size_ >= 0;
   }
   *size = cached_size_;
   return *size < 0 ? UNKNOWN_ERROR : OK;
@@ -135,7 +154,7 @@ std::string HTTPSource::GetUri() {
 }
 
 std::string HTTPSource::GetMIMEType() {
-  if (init_check_ != OK) {
+  if (EnsureConnected() != OK) {
     return "application/octet-stream";
   }
 

@@ -9,6 +9,8 @@
 #define CURL_HTTP_CONNECTION_H
 
 #include <curl/curl.h>
+
+#include <array>
 #include <string>
 #include <vector>
 
@@ -42,16 +44,20 @@ class CurlHttpConnection : public HTTPConnection {
                               size_t size,
                               size_t nmemb,
                               void* userdata);
-  void Reset();
-  bool ParseHeaders();
+  struct Block {
+    off64_t offset = -1;
+    std::vector<char> data;
+  };
+
+  bool FetchBlock(off64_t offset);
 
   CURL* curl_;
   std::string uri_;
   std::string mime_type_;
-  off64_t content_length_;
-  std::vector<char> buffer_;
-  bool connected_;
-  std::string headers_;
+  std::unordered_map<std::string, std::string> request_headers_;
+  off64_t content_length_ = -1;
+  bool connected_ = false;
+  std::array<Block, 2> cache_;
 
   AVE_DISALLOW_COPY_AND_ASSIGN(CurlHttpConnection);
 };

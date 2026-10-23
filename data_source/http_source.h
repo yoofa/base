@@ -26,6 +26,10 @@ class HTTPConnection;
 class HTTPSource : public DataSource, public HTTPBase {
  public:
   HTTPSource(std::shared_ptr<net::HTTPConnection> connection);
+  // Defer network I/O until the first read or metadata query.
+  HTTPSource(std::shared_ptr<net::HTTPConnection> connection,
+             std::string uri,
+             std::unordered_map<std::string, std::string> headers);
   ~HTTPSource() override;
 
   virtual status_t ReconnectAtOffset(off64_t offset);
@@ -50,7 +54,10 @@ class HTTPSource : public DataSource, public HTTPBase {
   std::string last_uri_;
 
  private:
+  status_t EnsureConnected();
+
   status_t init_check_;
+  bool connect_pending_ = false;
   std::shared_ptr<net::HTTPConnection> http_connection_;
 
   std::unordered_map<std::string, std::string> last_headers_;
