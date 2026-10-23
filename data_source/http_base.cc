@@ -47,7 +47,8 @@ void HTTPBase::AddBandwidthMeasurement(size_t num_bytes, int64_t delay_us) {
                     bandwidth_collect_freq_ms_ * 1000LL)) {
     return;
   }
-  if (prev_bandwidth_measurement_time_us_ != 0) {
+  if (prev_bandwidth_measurement_time_us_ != 0 &&
+      total_transfer_time_us_ >= 1000) {
     prev_estimated_bandwidth_kbps_ =
         total_transfer_bytes_ * 8 / (total_transfer_time_us_ / 1000);
   }
@@ -60,7 +61,8 @@ bool HTTPBase::EstimateBandwidth(uint32_t* bandwidth_bps) {
   // total bytes download are too small (<64K).
   // Bandwidth estimation from these samples can often shoot up and cause
   // unwanted bw adaption behaviors.
-  if (num_bandwidth_history_items_ < 2 || total_transfer_bytes_ < 64 * 1024) {
+  if (num_bandwidth_history_items_ < 2 || total_transfer_bytes_ < 64 * 1024 ||
+      total_transfer_time_us_ <= 0) {
     return false;
   }
   *bandwidth_bps =

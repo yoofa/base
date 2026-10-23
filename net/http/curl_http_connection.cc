@@ -34,11 +34,12 @@ bool CurlHttpConnection::Connect(
     return false;
   }
 
-  Reset();
+  Disconnect();
   uri_ = uri;
 
   curl_easy_setopt(curl_, CURLOPT_URL, uri);
   curl_easy_setopt(curl_, CURLOPT_FOLLOWLOCATION, 1L);
+  curl_easy_setopt(curl_, CURLOPT_FAILONERROR, 1L);
   curl_easy_setopt(curl_, CURLOPT_HEADERFUNCTION, HeaderCallback);
   curl_easy_setopt(curl_, CURLOPT_HEADERDATA, this);
   curl_easy_setopt(curl_, CURLOPT_WRITEFUNCTION, WriteCallback);
@@ -57,6 +58,7 @@ bool CurlHttpConnection::Connect(
   // Perform request
   CURLcode res = curl_easy_perform(curl_);
   if (chunk) {
+    curl_easy_setopt(curl_, CURLOPT_HTTPHEADER, nullptr);
     curl_slist_free_all(chunk);
   }
 
@@ -79,10 +81,7 @@ ssize_t CurlHttpConnection::ReadAt(off64_t offset, void* data, size_t size) {
   if (!connected_) {
     return -1;
   }
-  const off64_t readable_size = content_length_ >= 0
-                                    ? content_length_
-                                    : static_cast<off64_t>(buffer_.size());
-  if (offset < 0 || offset >= readable_size) {
+  if (offset < 0 || static_cast<uint64_t>(offset) >= buffer_.size()) {
     return 0;
   }
 
@@ -157,8 +156,8 @@ bool CurlHttpConnection::ParseHeaders() {
   }
 
   // Get Content-Length
-  double cl{};
-  if (curl_easy_getinfo(curl_, CURLINFO_CONTENT_LENGTH_DOWNLOAD, &cl) ==
+  curl_off_t cl = -1;
+  if (curl_easy_getinfo(curl_, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &cl) ==
       CURLE_OK) {
     content_length_ = static_cast<off64_t>(cl);
   }

@@ -1,5 +1,12 @@
 import("//base/build/ave.gni")
 
+if (is_linux) {
+  import("//build/config/linux/pkg_config.gni")
+  pkg_config("libcurl") {
+    packages = [ "libcurl" ]
+  }
+}
+
 ave_library("ecn_marking") {
   sources = [ "ecn_marking.h" ]
 }
@@ -67,6 +74,9 @@ ave_library("curl_http") {
     "http/curl_http_provider.h",
   ]
   deps = [ ":http_api" ]
+  if (is_linux) {
+    configs += [ ":libcurl" ]
+  }
 }
 
 ave_executable("ave_curl") {
