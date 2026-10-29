@@ -394,6 +394,7 @@ executable("base_unittests") {
     ":task_util",
 
     #"data_source:data_source_tests",
+    "data_source:cached_data_source_unittests",
     "data_source:http_source_unittests",
     "numerics:numerics_unittests_source",
     "units:units_unittests_source",

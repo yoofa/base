@@ -15,6 +15,14 @@ ave_library("data_source_base") {
   ]
 }
 
+ave_library("cached_data_source") {
+  sources = [
+    "cached_data_source.cc",
+    "cached_data_source.h",
+  ]
+  public_deps = [ ":data_source_base" ]
+}
+
 ave_library("file_source") {
   sources = [
     "file_source.cc",
@@ -52,6 +60,15 @@ ave_source_set("http_source_unittests") {
   deps = [
     ":http_source",
     "//base/net:http_api",
+    "//test:test_support",
+  ]
+}
+
+ave_source_set("cached_data_source_unittests") {
+  testonly = true
+  sources = [ "cached_data_source_unittest.cc" ]
+  deps = [
+    ":cached_data_source",
     "//test:test_support",
   ]
 }

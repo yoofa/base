@@ -135,6 +135,9 @@ bool CurlHttpConnection::FetchBlock(off64_t offset) {
 
   curl_easy_setopt(curl_, CURLOPT_URL, uri_.c_str());
   curl_easy_setopt(curl_, CURLOPT_FOLLOWLOCATION, 1L);
+  curl_easy_setopt(curl_, CURLOPT_CONNECTTIMEOUT, 10L);
+  curl_easy_setopt(curl_, CURLOPT_LOW_SPEED_LIMIT, 1L);
+  curl_easy_setopt(curl_, CURLOPT_LOW_SPEED_TIME, 10L);
   curl_easy_setopt(curl_, CURLOPT_RANGE, range.c_str());
   curl_easy_setopt(curl_, CURLOPT_ACCEPT_ENCODING, "identity");
   curl_easy_setopt(curl_, CURLOPT_HTTPHEADER, headers);
