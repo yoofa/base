@@ -32,5 +32,10 @@ int main(int /*argc*/, char const* /*argv*/[]) {
 
   config.SetRenderSyncLogsEnabled(false);
   assert(!config.render_sync_logs_enabled());
+  assert(!config.seek_logs_enabled());
+  config.SetSeekLogsEnabled(true);
+  assert(config.seek_logs_enabled());
+  config.SetSeekLogsEnabled(false);
+  assert(!config.seek_logs_enabled());
   return 0;
 }

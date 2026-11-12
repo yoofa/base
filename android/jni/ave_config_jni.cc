@@ -26,5 +26,9 @@ static void JNI_AveConfig_SetRenderSyncLogsEnabled(JNIEnv* /*env*/,
   base::AveConfig::GetInstance().SetRenderSyncLogsEnabled(enabled);
 }
 
+static void JNI_AveConfig_SetSeekLogsEnabled(JNIEnv* /*env*/, bool enabled) {
+  base::AveConfig::GetInstance().SetSeekLogsEnabled(enabled);
+}
+
 }  // namespace jni
 }  // namespace ave

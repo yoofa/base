@@ -28,6 +28,11 @@ public final class AveConfig {
         AveConfigJni.get().setRenderSyncLogsEnabled(enabled);
     }
 
+    /** Enables detailed diagnostics for seek operations. */
+    public static void setSeekLogsEnabled(boolean enabled) {
+        AveConfigJni.get().setSeekLogsEnabled(enabled);
+    }
+
     @NativeMethods
     interface Natives {
         void setCodecDebugEnabled(@JniType("bool") boolean enabled);
@@ -35,5 +40,7 @@ public final class AveConfig {
         void setDemuxerLogsEnabled(@JniType("bool") boolean enabled);
 
         void setRenderSyncLogsEnabled(@JniType("bool") boolean enabled);
+
+        void setSeekLogsEnabled(@JniType("bool") boolean enabled);
     }
 }

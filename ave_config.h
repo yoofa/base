@@ -32,12 +32,17 @@ class AveConfig final {
   void SetRenderSyncLogsEnabled(bool enabled);
   bool render_sync_logs_enabled() const;
 
+  void SetSeekLogsEnabled(bool enabled);
+  bool seek_logs_enabled() const;
+
  private:
   AveConfig() = default;
 
   std::atomic_bool codec_debug_enabled_ = false;
   std::atomic_bool demuxer_logs_enabled_ = false;
   std::atomic_bool render_sync_logs_enabled_ = false;
+
+  std::atomic_bool seek_logs_enabled_ = false;
 
   AVE_DISALLOW_COPY_AND_ASSIGN(AveConfig);
 };
