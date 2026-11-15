@@ -857,16 +857,16 @@ public final class P2PBridge {
 
         void onPeersUpdated(
                 long handle,
-                String[] addresses,
-                String[] names,
-                int[] statuses,
-                boolean[] groupOwners,
-                boolean[] wfdEnabled,
-                int[] wfdDeviceInfo,
-                int[] wfdCtrlPort,
-                int[] wfdMaxThroughput,
-                boolean[] wfdHasR2,
-                int[] wfdR2DeviceInfo);
+                @JniType("std::vector<std::string>") String[] addresses,
+                @JniType("std::vector<std::string>") String[] names,
+                @JniType("std::vector<int32_t>") int[] statuses,
+                @JniType("std::vector<bool>") boolean[] groupOwners,
+                @JniType("std::vector<bool>") boolean[] wfdEnabled,
+                @JniType("std::vector<int32_t>") int[] wfdDeviceInfo,
+                @JniType("std::vector<int32_t>") int[] wfdCtrlPort,
+                @JniType("std::vector<int32_t>") int[] wfdMaxThroughput,
+                @JniType("std::vector<bool>") boolean[] wfdHasR2,
+                @JniType("std::vector<int32_t>") int[] wfdR2DeviceInfo);
 
         void onGroupAndConnectionUpdated(
                 long handle,

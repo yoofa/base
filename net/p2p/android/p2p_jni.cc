@@ -9,6 +9,7 @@
 
 #include <jni.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -116,34 +117,10 @@ bool JniP2PBridgeCanResolveGoClientIp(JNIEnv* env,
 
 namespace jni {
 
-namespace {
-
 using ave::base::net::p2p::AndroidP2PManager;
 using ave::base::net::p2p::BuildWfdSubelementsFromAndroid;
 using ave::base::net::p2p::NormalizeMacAddress;
 using ave::base::net::p2p::P2PPeer;
-
-std::string JStringElementToStdString(JNIEnv* env,
-                                      jobjectArray arr,
-                                      jsize index) {
-  if (!arr) {
-    return "";
-  }
-  auto elem = jni_zero::ScopedJavaLocalRef<jstring>::Adopt(
-      env, static_cast<jstring>(env->GetObjectArrayElement(arr, index)));
-  if (!elem.obj()) {
-    return "";
-  }
-  const char* utf = env->GetStringUTFChars(elem.obj(), nullptr);
-  if (!utf) {
-    return "";
-  }
-  std::string out(utf);
-  env->ReleaseStringUTFChars(elem.obj(), utf);
-  return out;
-}
-
-}  // namespace
 
 static void JNI_P2PBridge_OnP2pStateChanged(JNIEnv* /*env*/,
                                             jlong handle,
@@ -166,73 +143,51 @@ static void JNI_P2PBridge_OnLocalDeviceChanged(JNIEnv* /*env*/,
   mgr->OnNativeLocalDeviceChanged(device_name, device_address);
 }
 
-static void JNI_P2PBridge_OnPeersUpdated(
-    JNIEnv* env,
-    jlong handle,
-    const jni_zero::JavaRef<jobjectArray>& addresses,
-    const jni_zero::JavaRef<jobjectArray>& names,
-    const jni_zero::JavaRef<jintArray>& /*statuses*/,
-    const jni_zero::JavaRef<jbooleanArray>& group_owners,
-    const jni_zero::JavaRef<jbooleanArray>& wfd_enabled,
-    const jni_zero::JavaRef<jintArray>& wfd_device_info,
-    const jni_zero::JavaRef<jintArray>& wfd_ctrl_port,
-    const jni_zero::JavaRef<jintArray>& wfd_max_tp,
-    const jni_zero::JavaRef<jbooleanArray>& wfd_has_r2,
-    const jni_zero::JavaRef<jintArray>& wfd_r2_info) {
-  if (handle == 0 || !addresses.obj()) {
+static void JNI_P2PBridge_OnPeersUpdated(JNIEnv* /*env*/,
+                                         jlong handle,
+                                         std::vector<std::string>& addresses,
+                                         std::vector<std::string>& names,
+                                         std::vector<int32_t>& /*statuses*/,
+                                         std::vector<bool>& group_owners,
+                                         std::vector<bool>& wfd_enabled,
+                                         std::vector<int32_t>& wfd_device_info,
+                                         std::vector<int32_t>& wfd_ctrl_port,
+                                         std::vector<int32_t>& wfd_max_tp,
+                                         std::vector<bool>& wfd_has_r2,
+                                         std::vector<int32_t>& wfd_r2_info) {
+  if (handle == 0) {
     return;
   }
-  jsize count = env->GetArrayLength(addresses.obj());
-  std::vector<jboolean> go_flags(count, JNI_FALSE);
-  std::vector<jboolean> wfd_flags(count, JNI_FALSE);
-  std::vector<jint> dev_infos(count, 0);
-  std::vector<jint> ctrl_ports(count, 0);
-  std::vector<jint> max_tps(count, 0);
-  std::vector<jboolean> r2_flags(count, JNI_FALSE);
-  std::vector<jint> r2_infos(count, 0);
 
-  if (count > 0) {
-    if (group_owners.obj()) {
-      env->GetBooleanArrayRegion(group_owners.obj(), 0, count, go_flags.data());
-    }
-    if (wfd_enabled.obj()) {
-      env->GetBooleanArrayRegion(wfd_enabled.obj(), 0, count, wfd_flags.data());
-    }
-    if (wfd_device_info.obj()) {
-      env->GetIntArrayRegion(wfd_device_info.obj(), 0, count, dev_infos.data());
-    }
-    if (wfd_ctrl_port.obj()) {
-      env->GetIntArrayRegion(wfd_ctrl_port.obj(), 0, count, ctrl_ports.data());
-    }
-    if (wfd_max_tp.obj()) {
-      env->GetIntArrayRegion(wfd_max_tp.obj(), 0, count, max_tps.data());
-    }
-    if (wfd_has_r2.obj()) {
-      env->GetBooleanArrayRegion(wfd_has_r2.obj(), 0, count, r2_flags.data());
-    }
-    if (wfd_r2_info.obj()) {
-      env->GetIntArrayRegion(wfd_r2_info.obj(), 0, count, r2_infos.data());
-    }
-  }
-
+  const size_t count = addresses.size();
   std::vector<P2PPeer> peers;
-  peers.reserve(static_cast<size_t>(count));
-  for (jsize i = 0; i < count; ++i) {
-    std::string raw_addr = JStringElementToStdString(env, addresses.obj(), i);
+  peers.reserve(count);
+  for (size_t i = 0; i < count; ++i) {
     std::string norm_addr;
-    if (!NormalizeMacAddress(raw_addr, &norm_addr)) {
+    if (!NormalizeMacAddress(addresses[i], &norm_addr)) {
       continue;
     }
     P2PPeer peer;
     peer.device_address = std::move(norm_addr);
-    peer.device_name = JStringElementToStdString(env, names.obj(), i);
-    peer.group_capability = (go_flags[i] == JNI_TRUE) ? 0x01 : 0x00;
-    if (wfd_flags[i] == JNI_TRUE) {
+    if (i < names.size()) {
+      peer.device_name = std::move(names[i]);
+    }
+    peer.group_capability =
+        (i < group_owners.size() && group_owners[i]) ? 0x01 : 0x00;
+    if (i < wfd_enabled.size() && wfd_enabled[i]) {
+      uint16_t dev_info = (i < wfd_device_info.size())
+                              ? static_cast<uint16_t>(wfd_device_info[i])
+                              : 0;
+      uint16_t ctrl_port = (i < wfd_ctrl_port.size())
+                               ? static_cast<uint16_t>(wfd_ctrl_port[i])
+                               : 0;
+      uint16_t max_tp =
+          (i < wfd_max_tp.size()) ? static_cast<uint16_t>(wfd_max_tp[i]) : 0;
+      bool has_r2 = (i < wfd_has_r2.size()) && wfd_has_r2[i];
+      uint16_t r2_info =
+          (i < wfd_r2_info.size()) ? static_cast<uint16_t>(wfd_r2_info[i]) : 0;
       peer.wfd_subelements = BuildWfdSubelementsFromAndroid(
-          static_cast<uint16_t>(dev_infos[i]),
-          static_cast<uint16_t>(ctrl_ports[i]),
-          static_cast<uint16_t>(max_tps[i]), r2_flags[i] == JNI_TRUE,
-          static_cast<uint16_t>(r2_infos[i]));
+          dev_info, ctrl_port, max_tp, has_r2, r2_info);
     }
     peers.push_back(std::move(peer));
   }

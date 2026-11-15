@@ -111,7 +111,10 @@ public final class P2PDemoController {
     }
 
     @CalledByNative
-    void handlePeersChanged(String[] addresses, String[] names, String[] wfdHexList) {
+    void handlePeersChanged(
+            @JniType("std::vector<std::string>") String[] addresses,
+            @JniType("std::vector<std::string>") String[] names,
+            @JniType("std::vector<std::string>") String[] wfdHexList) {
         listener.onPeersChanged(addresses, names, wfdHexList);
     }
 
@@ -160,38 +163,39 @@ public final class P2PDemoController {
     interface Natives {
         long create(P2PDemoController caller);
 
-        void destroy(long handle);
+        void destroy(long nativeDemoNativeSession);
 
         @JniType("std::string")
-        String initialize(long handle);
+        String initialize(long nativeDemoNativeSession);
 
-        void shutdown(long handle);
-
-        @JniType("std::string")
-        String setDeviceName(long handle, @JniType("std::string") String name);
+        void shutdown(long nativeDemoNativeSession);
 
         @JniType("std::string")
-        String setWfdHex(long handle, @JniType("std::string") String hex);
+        String setDeviceName(long nativeDemoNativeSession, @JniType("std::string") String name);
 
         @JniType("std::string")
-        String startDiscovery(long handle);
+        String setWfdHex(long nativeDemoNativeSession, @JniType("std::string") String hex);
 
         @JniType("std::string")
-        String stopDiscovery(long handle);
+        String startDiscovery(long nativeDemoNativeSession);
 
         @JniType("std::string")
-        String startListen(long handle);
+        String stopDiscovery(long nativeDemoNativeSession);
 
         @JniType("std::string")
-        String stopListen(long handle);
+        String startListen(long nativeDemoNativeSession);
 
         @JniType("std::string")
-        String connectPeer(long handle, @JniType("std::string") String peerAddress);
+        String stopListen(long nativeDemoNativeSession);
 
         @JniType("std::string")
-        String cancelConnect(long handle);
+        String connectPeer(
+                long nativeDemoNativeSession, @JniType("std::string") String peerAddress);
 
         @JniType("std::string")
-        String disconnect(long handle);
+        String cancelConnect(long nativeDemoNativeSession);
+
+        @JniType("std::string")
+        String disconnect(long nativeDemoNativeSession);
     }
 }

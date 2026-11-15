@@ -14,18 +14,18 @@
 #include "third_party/jni_zero/jni_zero.h"
 
 // Provides jni_zero::FromJniType<std::string> and ToJniType<std::string>
-// specializations so that @JniType("std::string") annotations in Java proxy
-// interfaces automatically convert Java String <-> C++ std::string.
+// specializations plus default container/array conversions (std::vector<T>,
+// std::optional<T>, std::map<K, V>, etc.) so @JniType annotations automatically
+// convert Java String, String[], primitive arrays, and collections.
 //
-// Include this header (via jni_generator_helper.h) before any generated
-// _jni.h file that uses @JniType("std::string").
+// Include this header before any generated _jni.h file that uses @JniType.
 namespace jni_zero {
 
 /// Converts a Java String (boxed as jobject) to a UTF-8 std::string.
 template <>
 inline std::string FromJniType<std::string>(JNIEnv* env,
                                             const JavaRef<jobject>& j_object) {
-  if (!j_object) {
+  if (!j_object || env->ExceptionCheck()) {
     return std::string();
   }
   const jstring j_str = static_cast<jstring>(j_object.obj());
@@ -49,5 +49,9 @@ inline ScopedJavaLocalRef<jobject> ToJniType<std::string>(
 }
 
 }  // namespace jni_zero
+
+// Included after std::string specializations so container conversions such as
+// FromJniArray<std::vector<std::string>> and ToJniArray see them.
+#include "third_party/jni_zero/default_conversions.h"
 
 #endif  // BASE_ANDROID_JNI_JNI_STRING_H_
