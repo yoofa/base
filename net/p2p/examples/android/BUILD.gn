@@ -1,0 +1,81 @@
+import("//base/build/ave.gni")
+
+if (is_android) {
+  import("//build/config/android/rules.gni")
+  import("//third_party/jni_zero/jni_zero.gni")
+
+  group("android") {
+    deps = [ ":P2PDemo" ]
+  }
+
+  generate_jni("generated_p2p_demo_jni") {
+    sources = [ "java/io/github/yoofa/p2pdemo/P2PDemoController.java" ]
+    namespace = "ave::jni"
+  }
+
+  ave_library("p2p_demo_jni") {
+    visibility = [ "*" ]
+    sources = [ "jni/p2p_demo_jni.cc" ]
+    deps = [
+      ":generated_p2p_demo_jni",
+      "//base:logging",
+      "//base:utils",
+      "//base/android:ave_jni",
+      "//base/net/p2p",
+      "//third_party/jni_zero",
+    ]
+  }
+
+  ave_shared_library("libp2p_demo") {
+    output_name = "p2p_demo_android"
+    sources = [ "jni/jni_onload.cc" ]
+    deps = [
+      ":p2p_demo_jni",
+      "//base/android:ave_jni",
+      "//base/net/p2p",
+      "//third_party/jni_zero",
+    ]
+    libs = [ "android" ]
+    suppressed_configs += [ "//build/config/android:hide_all_but_jni_onload" ]
+    configs += [ "//build/config/android:hide_all_but_jni" ]
+  }
+
+  android_resources("p2p_demo_resources") {
+    sources = [
+      "res/layout/activity_main.xml",
+      "res/values/strings.xml",
+    ]
+  }
+
+  ave_android_library("p2p_demo_java") {
+    sources = [
+      "java/io/github/yoofa/p2pdemo/MainActivity.java",
+      "java/io/github/yoofa/p2pdemo/P2PDemoController.java",
+    ]
+    resources_package = "io.github.yoofa.p2pdemo"
+    deps = [
+      ":generated_p2p_demo_jni_java",
+      ":p2p_demo_resources",
+      "//base/android:ave_base_java",
+      "//base/net/p2p:p2p_java",
+      "//third_party/androidx:androidx_annotation_annotation_java",
+      "//third_party/jni_zero:jni_zero_java",
+    ]
+  }
+
+  generate_jni_registration("p2p_demo_jni_registration") {
+    java_targets = [ ":P2PDemo" ]
+    native_deps = [ ":libp2p_demo" ]
+  }
+
+  ave_android_apk("P2PDemo") {
+    apk_name = "P2PDemo"
+    android_manifest = "AndroidManifest.xml"
+    min_sdk_version = 26
+    target_sdk_version = 34
+
+    deps = [ ":p2p_demo_java" ]
+    srcjar_deps = [ ":p2p_demo_jni_registration" ]
+    shared_libraries = [ ":libp2p_demo" ]
+  }
+}

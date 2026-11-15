@@ -1,0 +1,27 @@
+config("wpa_ctrl_config") {
+  include_dirs = [ "." ]
+}
+
+if (is_linux) {
+  static_library("wpa_ctrl") {
+    visibility = [ "//base/net/p2p/*" ]
+    sources = [
+      "build_config.h",
+      "common.h",
+      "includes.h",
+      "os.h",
+      "os_unix.c",
+      "wpa_ctrl.c",
+      "wpa_ctrl.h",
+      "wpa_debug.h",
+      "wpabuf.h",
+    ]
+    defines = [
+      "CONFIG_CTRL_IFACE",
+      "CONFIG_CTRL_IFACE_UNIX",
+    ]
+    configs -= [ "//build/config/compiler:chromium_code" ]
+    configs += [ "//build/config/compiler:no_chromium_code" ]
+    public_configs = [ ":wpa_ctrl_config" ]
+  }
+}

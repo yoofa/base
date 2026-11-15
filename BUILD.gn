@@ -401,4 +401,21 @@ executable("base_unittests") {
     "//test:test_main",
     "//test:test_support",
   ]
+  if (is_linux && !is_android) {
+    deps += [ "net/p2p:p2p_unittests_source" ]
+  }
+}
+
+group("p2p_targets") {
+  testonly = true
+  deps = [ "net/p2p" ]
+  if (is_linux && !is_android) {
+    deps += [
+      "net/p2p:p2p_cli",
+      "net/p2p:p2p_unittests",
+    ]
+  }
+  if (is_android) {
+    deps += [ "net/p2p/examples/android:P2PDemo" ]
+  }
 }

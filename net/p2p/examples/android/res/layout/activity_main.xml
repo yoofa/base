@@ -1,0 +1,213 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="10dp">
+
+    <!-- Lifecycle Controls -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btn_init"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Initialize" />
+
+        <Button
+            android:id="@+id/btn_shutdown"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Shutdown" />
+    </LinearLayout>
+
+    <!-- Local Device Name -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <EditText
+            android:id="@+id/edit_device_name"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:hint="Local Device Name"
+            android:inputType="text"
+            android:singleLine="true"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btn_set_name"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Set Name" />
+    </LinearLayout>
+
+    <!-- WFD Controls -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <EditText
+            android:id="@+id/edit_wfd_hex"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:hint="WFD Hex Subelements"
+            android:inputType="textNoSuggestions"
+            android:singleLine="true"
+            android:text="00000600111c440032"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btn_wfd_enable"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="WFD On" />
+
+        <Button
+            android:id="@+id/btn_wfd_disable"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="WFD Off" />
+    </LinearLayout>
+
+    <!-- Discovery & Listen -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btn_discover"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Discover"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btn_stop_discover"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Stop Disc"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btn_listen"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Listen"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btn_stop_listen"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Stop Lsn"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <!-- Connection Controls & TCP Echo Verification -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btn_cancel"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Cancel"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btn_disconnect"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Disconnect"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btn_echo_server"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Echo Srv"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btn_echo_ping"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Echo Ping"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <!-- Status Summary -->
+    <TextView
+        android:id="@+id/txt_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#EEEEEE"
+        android:fontFamily="monospace"
+        android:padding="6dp"
+        android:text="Local: - | Role: - | Iface: -\nLocal IP: - | Peer IP: -"
+        android:textSize="12sp" />
+
+    <!-- Peer List (Tap to Connect) -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="4dp"
+        android:text="Peers (tap to connect):"
+        android:textStyle="bold" />
+
+    <ListView
+        android:id="@+id/list_peers"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:dividerHeight="1dp" />
+
+    <!-- Real-time Event Log -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="4dp"
+        android:text="Event Log:"
+        android:textStyle="bold" />
+
+    <ScrollView
+        android:id="@+id/scroll_log"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="#1E1E1E">
+
+        <TextView
+            android:id="@+id/txt_log"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:padding="6dp"
+            android:textColor="#D4D4D4"
+            android:textSize="11sp" />
+    </ScrollView>
+
+</LinearLayout>
