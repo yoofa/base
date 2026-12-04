@@ -20,7 +20,8 @@ namespace {
 constexpr size_t kMaxUDPPacketSize = 65535;
 }  // namespace
 
-AsyncUDPSocket::AsyncUDPSocket(Socket* socket) : socket_(socket) {
+AsyncUDPSocket::AsyncUDPSocket(Socket* socket)
+    : socket_(socket), alive_(std::make_shared<bool>(true)) {
   if (socket_) {
     socket_->SignalReadEvent.connect(this, &AsyncUDPSocket::OnReadEvent);
     socket_->SignalWriteEvent.connect(this, &AsyncUDPSocket::OnWriteEvent);
@@ -28,6 +29,9 @@ AsyncUDPSocket::AsyncUDPSocket(Socket* socket) : socket_(socket) {
 }
 
 AsyncUDPSocket::~AsyncUDPSocket() {
+  if (alive_) {
+    *alive_ = false;
+  }
   if (socket_) {
     socket_->SignalReadEvent.disconnect(this);
     socket_->SignalWriteEvent.disconnect(this);
@@ -147,17 +151,31 @@ int32_t AsyncUDPSocket::GetError() const {
 }
 
 void AsyncUDPSocket::OnReadEvent(Socket* socket [[maybe_unused]]) {
+  // PhysicalSocketServer uses edge-triggered epoll (EPOLLET), so we must drain
+  // all available datagrams until EAGAIN/EWOULDBLOCK; otherwise buffered bursts
+  // eventually fill SO_RCVBUF and stall further EPOLLIN edges permanently.
+  auto alive = alive_;
   std::array<uint8_t, kMaxUDPPacketSize> buf{};
-  SocketAddress remote_addr;
-  int64_t timestamp = -1;
 
-  int32_t len =
-      socket_->RecvFrom(buf.data(), buf.size(), &remote_addr, &timestamp);
-  if (len > 0) {
-    SignalReadPacket(this, buf.data(), static_cast<size_t>(len), remote_addr,
-                     timestamp);
-  } else if (len < 0 && !socket_->IsBlocking()) {
-    SignalClose(this, socket_->GetError());
+  while (*alive && socket_) {
+    SocketAddress remote_addr;
+    int64_t timestamp = -1;
+
+    int32_t len =
+        socket_->RecvFrom(buf.data(), buf.size(), &remote_addr, &timestamp);
+    if (len > 0) {
+      SignalReadPacket(this, buf.data(), static_cast<size_t>(len), remote_addr,
+                       timestamp);
+    } else if (len < 0) {
+      if (socket_->IsBlocking()) {
+        break;
+      }
+      SignalClose(this, socket_->GetError());
+      break;
+    } else {
+      // Zero-length UDP datagram; continue draining.
+      SignalReadPacket(this, buf.data(), 0, remote_addr, timestamp);
+    }
   }
 }
 

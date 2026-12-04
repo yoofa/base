@@ -22,7 +22,7 @@ constexpr size_t kMaxTCPReadSize = 64 * 1024;
 }  // namespace
 
 AsyncTCPSocket::AsyncTCPSocket(Socket* socket)
-    : socket_(socket), connected_(false) {
+    : socket_(socket), connected_(false), alive_(std::make_shared<bool>(true)) {
   if (socket_) {
     socket_->SignalReadEvent.connect(this, &AsyncTCPSocket::OnReadEvent);
     socket_->SignalWriteEvent.connect(this, &AsyncTCPSocket::OnWriteEvent);
@@ -36,6 +36,9 @@ AsyncTCPSocket::AsyncTCPSocket(Socket* socket)
 }
 
 AsyncTCPSocket::~AsyncTCPSocket() {
+  if (alive_) {
+    *alive_ = false;
+  }
   if (socket_) {
     socket_->SignalReadEvent.disconnect(this);
     socket_->SignalWriteEvent.disconnect(this);
@@ -211,19 +214,28 @@ int32_t AsyncTCPSocket::GetError() const {
 }
 
 void AsyncTCPSocket::OnReadEvent(Socket* socket [[maybe_unused]]) {
+  // Drain until EAGAIN/EWOULDBLOCK because PhysicalSocketServer uses EPOLLET.
+  auto alive = alive_;
   std::array<uint8_t, kMaxTCPReadSize> buf{};
-  int64_t timestamp = -1;
 
-  int32_t len = socket_->Recv(buf.data(), buf.size(), &timestamp);
-  if (len > 0) {
-    // For TCP, we receive raw bytes. The caller can interpret as packets.
-    SignalReadPacket(this, buf.data(), static_cast<size_t>(len),
-                     socket_->GetRemoteAddress(), timestamp);
-  } else if (len == 0) {
-    // Connection closed by peer
-    SignalClose(this, 0);
-  } else if (!socket_->IsBlocking()) {
-    SignalClose(this, socket_->GetError());
+  while (*alive && socket_) {
+    int64_t timestamp = -1;
+    int32_t len = socket_->Recv(buf.data(), buf.size(), &timestamp);
+    if (len > 0) {
+      // For TCP, we receive raw bytes. The caller can interpret as packets.
+      SignalReadPacket(this, buf.data(), static_cast<size_t>(len),
+                       socket_->GetRemoteAddress(), timestamp);
+    } else if (len == 0) {
+      // Connection closed by peer
+      SignalClose(this, 0);
+      break;
+    } else {
+      if (socket_->IsBlocking()) {
+        break;
+      }
+      SignalClose(this, socket_->GetError());
+      break;
+    }
   }
 }
 

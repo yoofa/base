@@ -64,6 +64,7 @@ class AsyncTCPSocket : public AsyncPacketSocket {
   base::Buffer read_buffer_;
   base::Buffer write_buffer_;
   bool connected_;
+  std::shared_ptr<bool> alive_;
 };
 
 }  // namespace net

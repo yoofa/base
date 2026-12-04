@@ -54,6 +54,7 @@ class AsyncUDPSocket : public AsyncPacketSocket {
   void OnWriteEvent(Socket* socket);
 
   std::unique_ptr<Socket> socket_;
+  std::shared_ptr<bool> alive_;
 };
 
 }  // namespace net
