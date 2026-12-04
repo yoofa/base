@@ -1,0 +1,108 @@
+import("//base/build/ave.gni")
+
+if (is_android) {
+  import("//build/config/android/rules.gni")
+  import("//third_party/jni_zero/jni_zero.gni")
+
+  ave_android_library("wifi_p2p_java") {
+    visibility = [ "*" ]
+    sources = [ "android/java/io/github/yoofa/wifip2p/WifiP2pBridge.java" ]
+    deps = [
+      ":generated_wifi_p2p_jni_java",
+      "//base/android:ave_base_java",
+      "//third_party/androidx:androidx_annotation_annotation_java",
+      "//third_party/jni_zero:jni_zero_java",
+    ]
+  }
+
+  generate_jni("generated_wifi_p2p_jni") {
+    sources = [ "android/java/io/github/yoofa/wifip2p/WifiP2pBridge.java" ]
+    namespace = "ave::jni"
+  }
+}
+
+ave_library("wifi_p2p") {
+  visibility = [ "*" ]
+  sources = [
+    "wfd_subelements.cc",
+    "wfd_subelements.h",
+    "wifi_p2p_manager.h",
+    "wifi_p2p_manager_factory.cc",
+    "wifi_p2p_observer.h",
+    "wifi_p2p_types.cc",
+    "wifi_p2p_types.h",
+  ]
+
+  deps = [
+    "//base:logging",
+    "//base:task_util",
+    "//base:utils",
+    "//base/net",
+    "//base/net:async_socket",
+  ]
+
+  if (is_android) {
+    sources += [
+      "android/android_wifi_p2p_manager.cc",
+      "android/android_wifi_p2p_manager.h",
+      "android/wifi_p2p_jni.cc",
+      "android/wifi_p2p_jni.h",
+    ]
+    deps += [
+      ":generated_wifi_p2p_jni",
+      "//base/android:ave_jni",
+      "//third_party/jni_zero",
+    ]
+  } else if (is_linux) {
+    sources += [
+      "linux/ip_configurator.cc",
+      "linux/ip_configurator.h",
+      "linux/linux_wifi_p2p_manager.cc",
+      "linux/linux_wifi_p2p_manager.h",
+      "linux/wpa_ctrl_connection.cc",
+      "linux/wpa_ctrl_connection.h",
+      "linux/wpa_event_parser.cc",
+      "linux/wpa_event_parser.h",
+    ]
+    deps += [ "//base/third_party/wpa_ctrl" ]
+  }
+}
+
+if (is_linux && !is_android) {
+  ave_executable("wifi_p2p_cli") {
+    visibility = [ "*" ]
+    sources = [ "examples/linux/wifi_p2p_cli.cc" ]
+    deps = [
+      ":wifi_p2p",
+      "//base:logging",
+      "//base:utils",
+    ]
+  }
+
+  ave_source_set("wifi_p2p_unittests_source") {
+    testonly = true
+    visibility = [ "*" ]
+    sources = [
+      "tests/wifi_p2p_manager_unittest.cc",
+      "tests/wpa_event_parser_unittest.cc",
+    ]
+    deps = [
+      ":wifi_p2p",
+      "//base:logging",
+      "//base:task_util",
+      "//base:utils",
+      "//base/net:async_socket",
+      "//test:test_support",
+    ]
+  }
+
+  ave_executable("wifi_p2p_unittests") {
+    testonly = true
+    visibility = [ "*" ]
+    deps = [
+      ":wifi_p2p_unittests_source",
+      "//test:test_main",
+      "//test:test_support",
+    ]
+  }
+}

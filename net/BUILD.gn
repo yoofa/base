@@ -128,7 +128,7 @@ ave_source_set("base_net_unittests_source") {
     "//test:test_support",
   ]
   if (is_linux && !is_android) {
-    deps += [ "p2p:p2p_unittests_source" ]
+    deps += [ "wifi_p2p:wifi_p2p_unittests_source" ]
   }
 }
 

@@ -4,7 +4,7 @@ config("wpa_ctrl_config") {
 
 if (is_linux) {
   static_library("wpa_ctrl") {
-    visibility = [ "//base/net/p2p/*" ]
+    visibility = [ "//base/net/wifi_p2p/*" ]
     sources = [
       "build_config.h",
       "common.h",
