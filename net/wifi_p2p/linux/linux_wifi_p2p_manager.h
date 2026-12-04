@@ -123,6 +123,8 @@ class LinuxWifiP2pManager final : public WifiP2pManager {
   std::map<std::string, WifiP2pPeer> peers_;
 
   std::optional<WifiP2pConnectionRequest> pending_inbound_request_;
+  bool pending_inbound_is_prov_disc_ = false;
+  bool connecting_via_auth_ = false;
   int64_t pending_inbound_timestamp_ms_ = 0;
 
   uint64_t lifecycle_epoch_ = 0;

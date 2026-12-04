@@ -43,7 +43,8 @@ void SplitCtrlPath(const std::string& ctrl_path,
   }
 }
 
-std::string BuildWpaConnectCommand(const WifiP2pConnectConfig& config) {
+std::string BuildWpaConnectCommand(const WifiP2pConnectConfig& config,
+                                   bool authorize_only = false) {
   std::string cmd = "P2P_CONNECT " + config.peer_address + " ";
   switch (config.wps_method) {
     case WifiP2pWpsMethod::kPbc:
@@ -57,11 +58,14 @@ std::string BuildWpaConnectCommand(const WifiP2pConnectConfig& config) {
       cmd += config.pin + " keypad";
       break;
   }
-  if (config.join_existing_group) {
+  if (!authorize_only && config.join_existing_group) {
     cmd += " join";
   } else if (config.group_owner_intent >= 0 &&
              config.group_owner_intent <= 15) {
     cmd += " go_intent=" + std::to_string(config.group_owner_intent);
+  }
+  if (authorize_only) {
+    cmd += " auth";
   }
   return cmd;
 }
@@ -154,6 +158,21 @@ status_t LinuxWifiP2pManager::Initialize() {
   WpaStatusInfo status_info;
   if (channel->Request("STATUS", &status_reply) == OK) {
     status_info = ParseWpaStatusResponse(status_reply);
+  }
+
+  // Ensure WPS config_methods advertises Push Button (PBC) so peers such as
+  // Android Miracast Sources connect via PBC instead of prompting for a PIN.
+  std::string cm_reply;
+  if (channel->Request("GET config_methods", &cm_reply) != OK ||
+      cm_reply.find("push_button") == std::string::npos) {
+    std::string set_cm_reply;
+    status_t cm_st = channel->Request(
+        "SET config_methods virtual_push_button virtual_display keypad",
+        &set_cm_reply);
+    if (cm_st != OK) {
+      AVE_LOG(LS_WARNING) << "Failed to set wpa_supplicant config_methods: "
+                          << set_cm_reply;
+    }
   }
 
   auto factory = CreateDefaultTaskRunnerFactory();
@@ -708,6 +727,7 @@ status_t LinuxWifiP2pManager::Connect(const WifiP2pConnectConfig& config) {
   });
 
   std::string cmd = BuildWpaConnectCommand(norm_cfg);
+  AVE_LOG(LS_INFO) << "LinuxWifiP2pManager: sending '" << cmd << "'";
   cmd_runner_->PostTask([this, token, epoch, gen, ch, cmd]() {
     if (!token || !token->alive.load()) {
       return;
@@ -715,6 +735,9 @@ status_t LinuxWifiP2pManager::Connect(const WifiP2pConnectConfig& config) {
     std::string reply;
     status_t st = ch->Request(cmd, &reply);
     if (st != OK) {
+      AVE_LOG(LS_ERROR) << "LinuxWifiP2pManager: '" << cmd
+                        << "' failed status=" << StatusToString(st)
+                        << " reply='" << reply << "'";
       event_thread_->PostTask([this, token, epoch, gen, st]() {
         if (!token || !token->alive.load()) {
           return;
@@ -749,6 +772,12 @@ status_t LinuxWifiP2pManager::AcceptConnection(const std::string& peer_address,
   cfg.wps_method = WifiP2pWpsMethod::kPbc;
   cfg.pin = pin;
 
+  bool authorize_only = false;
+  bool switch_to_listen = false;
+  uint64_t epoch = 0;
+  uint64_t gen = 0;
+  WpaCtrlChannel* ch = nullptr;
+
   {
     std::lock_guard<std::mutex> lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized) {
@@ -760,11 +789,82 @@ status_t LinuxWifiP2pManager::AcceptConnection(const std::string& peer_address,
       if (cfg.pin.empty() && !pending_inbound_request_->pin.empty()) {
         cfg.pin = pending_inbound_request_->pin;
       }
+      authorize_only = pending_inbound_is_prov_disc_;
     } else if (!pin.empty()) {
       cfg.wps_method = WifiP2pWpsMethod::kKeypad;
     }
+
+    if (authorize_only) {
+      if (state_ != WifiP2pState::kIdle) {
+        return ALREADY_EXISTS;
+      }
+      state_ = WifiP2pState::kConnecting;
+      connecting_via_auth_ = true;
+      epoch = lifecycle_epoch_;
+      gen = ++connection_generation_;
+      ResetConnectionContextLocked();
+      target_peer_dev_addr_ = norm_mac;
+      auto it = peers_.find(norm_mac);
+      if (it != peers_.end() && !it->second.interface_address.empty()) {
+        target_peer_iface_addr_ = it->second.interface_address;
+      }
+      pending_inbound_request_.reset();
+      pending_inbound_is_prov_disc_ = false;
+      switch_to_listen = discovering_ || !listening_;
+      ch = main_channel_.get();
+    }
   }
-  return Connect(cfg);
+
+  if (!authorize_only) {
+    return Connect(cfg);
+  }
+
+  auto token = alive_token_;
+  event_thread_->PostTask([this, token, gen]() {
+    if (token && token->alive.load()) {
+      StartConnectTimerOnLoop(gen);
+    }
+  });
+
+  // Pre-authorize the peer without stopping P2P listen so we stay on our
+  // listen channel to accept the peer's imminent GO Negotiation Request.
+  std::string cmd = BuildWpaConnectCommand(cfg, /*authorize_only=*/true);
+  AVE_LOG(LS_INFO) << "LinuxWifiP2pManager: sending '" << cmd << "'";
+  cmd_runner_->PostTask([this, token, epoch, gen, ch, cmd, switch_to_listen]() {
+    if (!token || !token->alive.load()) {
+      return;
+    }
+    std::string reply;
+    status_t st = ch->Request(cmd, &reply);
+    if (st == OK && switch_to_listen) {
+      std::string listen_reply;
+      ch->Request("P2P_LISTEN", &listen_reply);
+    }
+    if (st != OK) {
+      AVE_LOG(LS_ERROR) << "LinuxWifiP2pManager: '" << cmd
+                        << "' failed status=" << StatusToString(st)
+                        << " reply='" << reply << "'";
+      event_thread_->PostTask([this, token, epoch, gen, st]() {
+        if (!token || !token->alive.load()) {
+          return;
+        }
+        {
+          std::lock_guard<std::mutex> lock(state_mutex_);
+          if (lifecycle_epoch_ != epoch || connection_generation_ != gen ||
+              state_ != WifiP2pState::kConnecting) {
+            return;
+          }
+          ++connection_generation_;
+          connecting_via_auth_ = false;
+          ResetConnectionContextLocked();
+          state_ = WifiP2pState::kIdle;
+        }
+        NotifyObserver([st](WifiP2pObserver* obs) { obs->OnError(st); });
+      });
+    }
+  });
+
+  return OK;
 }
 
 status_t LinuxWifiP2pManager::CancelConnect() {
@@ -921,6 +1021,7 @@ std::optional<WifiP2pConnection> LinuxWifiP2pManager::GetCurrentConnection()
 }
 
 void LinuxWifiP2pManager::ResetConnectionContextLocked() {
+  connecting_via_auth_ = false;
   target_peer_dev_addr_.clear();
   target_peer_iface_addr_.clear();
   connected_sta_macs_.clear();
@@ -935,6 +1036,15 @@ void LinuxWifiP2pManager::HandleEventReadable(WpaCtrlChannel* channel,
   bool fatal = false;
   while (channel->ReceiveEvent(&raw, &fatal)) {
     WpaParsedEvent ev = ParseWpaEvent(raw);
+    if (ev.type != WpaEventType::kDeviceFound &&
+        ev.type != WpaEventType::kUnknown) {
+      AVE_LOG(LS_INFO) << "wpa_event(" << (is_group_channel ? "group" : "main")
+                       << "): " << raw;
+    } else if (raw.find("P2P-") != std::string::npos &&
+               ev.type == WpaEventType::kUnknown) {
+      AVE_LOG(LS_INFO) << "wpa_event_unparsed("
+                       << (is_group_channel ? "group" : "main") << "): " << raw;
+    }
     ProcessParsedEventOnLoop(ev);
   }
   if (fatal) {
@@ -1180,42 +1290,72 @@ void LinuxWifiP2pManager::ProcessParsedEventOnLoop(const WpaParsedEvent& ev) {
       }
       WifiP2pConnectionRequest req;
       bool should_emit = false;
+      std::string fallback_active_cmd;
+      WpaCtrlChannel* fallback_ch = nullptr;
       {
         std::lock_guard<std::mutex> lock(state_mutex_);
-        // Ignore negotiation events once a connection/group is already active
-        // so we never emit duplicate requests or trigger duplicate P2P_CONNECT.
-        if (state_ != WifiP2pState::kIdle) {
+        // If we pre-authorized on Provision Discovery and the peer still
+        // triggers a deferred GO-NEG-REQUEST, complete it actively once.
+        if (state_ == WifiP2pState::kConnecting && connecting_via_auth_ &&
+            ev.type == WpaEventType::kGoNegRequest &&
+            target_peer_dev_addr_ == ev.peer_address) {
+          connecting_via_auth_ = false;
+          WifiP2pConnectConfig active_cfg;
+          active_cfg.peer_address = ev.peer_address;
+          active_cfg.wps_method = ev.wps_method;
+          active_cfg.pin = ev.pin;
+          fallback_active_cmd =
+              BuildWpaConnectCommand(active_cfg, /*authorize_only=*/false);
+          fallback_ch = main_channel_.get();
+        } else if (state_ != WifiP2pState::kIdle) {
           return;
-        }
-        req.peer_address = ev.peer_address;
-        req.peer_name = ev.peer_name;
-        if (req.peer_name.empty()) {
-          auto it = peers_.find(ev.peer_address);
-          if (it != peers_.end()) {
-            req.peer_name = it->second.device_name;
-          }
-        }
-        req.wps_method = ev.wps_method;
-        req.pin = ev.pin;
-        req.group_owner_intent = ev.go_intent;
-
-        int64_t now = SteadyNowMs();
-        if (pending_inbound_request_ &&
-            pending_inbound_request_->peer_address == req.peer_address &&
-            (now - pending_inbound_timestamp_ms_) < kInboundDedupWindowMs &&
-            (req.pin.empty() || pending_inbound_request_->pin == req.pin)) {
-          // Preserve earlier PIN if GO-NEG-REQUEST follows PROV-DISC-SHOW-PIN.
-          if (!pending_inbound_request_->pin.empty() && req.pin.empty()) {
-            req.pin = pending_inbound_request_->pin;
-            req.wps_method = pending_inbound_request_->wps_method;
-          }
-          pending_inbound_request_ = req;
-          should_emit = false;
         } else {
-          pending_inbound_request_ = req;
-          pending_inbound_timestamp_ms_ = now;
-          should_emit = true;
+          req.peer_address = ev.peer_address;
+          req.peer_name = ev.peer_name;
+          if (req.peer_name.empty()) {
+            auto it = peers_.find(ev.peer_address);
+            if (it != peers_.end()) {
+              req.peer_name = it->second.device_name;
+            }
+          }
+          req.wps_method = ev.wps_method;
+          req.pin = ev.pin;
+          req.group_owner_intent = ev.go_intent;
+
+          const bool is_prov_disc = (ev.type != WpaEventType::kGoNegRequest);
+          int64_t now = SteadyNowMs();
+          if (pending_inbound_request_ &&
+              pending_inbound_request_->peer_address == req.peer_address &&
+              (now - pending_inbound_timestamp_ms_) < kInboundDedupWindowMs &&
+              (req.pin.empty() || pending_inbound_request_->pin == req.pin)) {
+            // Preserve earlier PIN if GO-NEG-REQUEST follows
+            // PROV-DISC-SHOW-PIN.
+            if (!pending_inbound_request_->pin.empty() && req.pin.empty()) {
+              req.pin = pending_inbound_request_->pin;
+              req.wps_method = pending_inbound_request_->wps_method;
+            }
+            pending_inbound_request_ = req;
+            pending_inbound_is_prov_disc_ = is_prov_disc;
+            should_emit = false;
+          } else {
+            pending_inbound_request_ = req;
+            pending_inbound_is_prov_disc_ = is_prov_disc;
+            pending_inbound_timestamp_ms_ = now;
+            should_emit = true;
+          }
         }
+      }
+      if (!fallback_active_cmd.empty() && fallback_ch) {
+        auto token = alive_token_;
+        AVE_LOG(LS_INFO) << "LinuxWifiP2pManager: completing GO-NEG via '"
+                         << fallback_active_cmd << "'";
+        cmd_runner_->PostTask([token, fallback_ch, fallback_active_cmd]() {
+          if (!token || !token->alive.load()) {
+            return;
+          }
+          std::string reply;
+          fallback_ch->Request(fallback_active_cmd, &reply);
+        });
       }
       if (should_emit) {
         NotifyObserver(
