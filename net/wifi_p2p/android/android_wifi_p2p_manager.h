@@ -122,6 +122,7 @@ class AndroidWifiP2pManager final : public WifiP2pManager {
   bool reported_go_ip_unsupported_ = false;
 
   WifiP2pLocalDevice local_device_;
+  std::string pending_device_name_;
   std::vector<uint8_t> pending_wfd_subelements_;
   std::map<std::string, WifiP2pPeer> peers_;
 

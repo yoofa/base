@@ -37,6 +37,8 @@ import java.io.BufferedReader;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
@@ -66,6 +68,7 @@ public final class WifiP2pBridge {
 
     private final Context appContext;
     private final Object nativeLock = new Object();
+    private final Object deviceNameLock = new Object();
     private long nativeHandle;
 
     private WifiP2pManager wifiP2pManager;
@@ -73,6 +76,9 @@ public final class WifiP2pBridge {
     private HandlerThread callbackThread;
     private BroadcastReceiver receiver;
     private boolean receiverRegistered;
+    private volatile boolean p2pEnabled;
+    private String pendingDeviceName;
+    private boolean retryDeviceNameOnP2pEnabled;
 
     private WifiP2pBridge(Context context, long nativeHandle) {
         this.appContext = context.getApplicationContext();
@@ -129,6 +135,11 @@ public final class WifiP2pBridge {
         synchronized (nativeLock) {
             nativeHandle = 0;
         }
+        synchronized (deviceNameLock) {
+            pendingDeviceName = null;
+            retryDeviceNameOnP2pEnabled = false;
+        }
+        p2pEnabled = false;
         unregisterBroadcastReceiver();
         if (channel != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             try {
@@ -144,12 +155,124 @@ public final class WifiP2pBridge {
 
     @CalledByNative
     int setDeviceName(@JniType("std::string") String name) {
-        // WifiP2pManager.setDeviceName is a hidden/system API requiring signature permissions;
-        // reflection bypass is prohibited by design constraints.
         if (name == null || name.isEmpty()) {
             return STATUS_BAD_VALUE;
         }
-        return STATUS_NOT_SUPPORTED;
+        if (name.getBytes(StandardCharsets.UTF_8).length > 32) {
+            return STATUS_BAD_VALUE;
+        }
+        if (wifiP2pManager == null || channel == null) {
+            return STATUS_NO_INIT;
+        }
+        synchronized (deviceNameLock) {
+            pendingDeviceName = name;
+            retryDeviceNameOnP2pEnabled = false;
+        }
+        return invokeSetDeviceName(name, /* allowRetry= */ true);
+    }
+
+    private int invokeSetDeviceName(final String name, final boolean allowRetry) {
+        final WifiP2pManager mgr = wifiP2pManager;
+        final WifiP2pManager.Channel ch = channel;
+        if (mgr == null || ch == null) {
+            return STATUS_NO_INIT;
+        }
+
+        final Method setDeviceNameMethod;
+        try {
+            setDeviceNameMethod =
+                    WifiP2pManager.class.getMethod(
+                            "setDeviceName",
+                            WifiP2pManager.Channel.class,
+                            String.class,
+                            WifiP2pManager.ActionListener.class);
+        } catch (NoSuchMethodException e) {
+            Logging.w(TAG, "WifiP2pManager.setDeviceName is unavailable: " + e.getMessage());
+            return STATUS_NOT_SUPPORTED;
+        }
+
+        WifiP2pManager.ActionListener listener =
+                new WifiP2pManager.ActionListener() {
+                    @Override
+                    public void onSuccess() {
+                        synchronized (deviceNameLock) {
+                            if (name.equals(pendingDeviceName)) {
+                                pendingDeviceName = null;
+                                retryDeviceNameOnP2pEnabled = false;
+                            }
+                        }
+                        Logging.d(TAG, "setDeviceName succeeded: " + name);
+                        synchronized (nativeLock) {
+                            if (nativeHandle != 0) {
+                                WifiP2pBridgeJni.get()
+                                        .onActionSucceeded(nativeHandle, "setDeviceName");
+                            }
+                        }
+                    }
+
+                    @Override
+                    public void onFailure(int reason) {
+                        boolean willRetry = false;
+                        if (allowRetry && (!p2pEnabled || reason == WifiP2pManager.BUSY)) {
+                            synchronized (deviceNameLock) {
+                                if (name.equals(pendingDeviceName)) {
+                                    retryDeviceNameOnP2pEnabled = true;
+                                    willRetry = true;
+                                }
+                            }
+                        }
+                        Logging.w(
+                                TAG,
+                                "setDeviceName failed: name="
+                                        + name
+                                        + ", reason="
+                                        + reason
+                                        + (willRetry ? " (will retry when P2P is enabled)" : ""));
+                    }
+                };
+
+        try {
+            setDeviceNameMethod.invoke(mgr, ch, name, listener);
+            return STATUS_OK;
+        } catch (IllegalAccessException e) {
+            Logging.w(TAG, "setDeviceName reflection access denied: " + e.getMessage());
+            return STATUS_NOT_SUPPORTED;
+        } catch (InvocationTargetException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof SecurityException) {
+                Logging.w(TAG, "setDeviceName SecurityException: " + cause.getMessage());
+                return STATUS_PERM_DENIED;
+            }
+            if (cause instanceof IllegalArgumentException) {
+                Logging.w(TAG, "setDeviceName IllegalArgumentException: " + cause.getMessage());
+                return STATUS_BAD_VALUE;
+            }
+            Logging.w(
+                    TAG,
+                    "setDeviceName threw: " + (cause != null ? cause.toString() : e.toString()));
+            return STATUS_NOT_SUPPORTED;
+        } catch (RuntimeException e) {
+            Logging.w(TAG, "setDeviceName failed unexpectedly: " + e.getMessage());
+            return STATUS_NOT_SUPPORTED;
+        }
+    }
+
+    private void maybeRetryPendingDeviceName(String currentDeviceName) {
+        final String nameToApply;
+        synchronized (deviceNameLock) {
+            if (!retryDeviceNameOnP2pEnabled || pendingDeviceName == null) {
+                return;
+            }
+            if (currentDeviceName != null && currentDeviceName.equals(pendingDeviceName)) {
+                pendingDeviceName = null;
+                retryDeviceNameOnP2pEnabled = false;
+                return;
+            }
+            retryDeviceNameOnP2pEnabled = false;
+            nameToApply = pendingDeviceName;
+        }
+        Logging.d(TAG, "Retrying setDeviceName now that P2P is enabled: " + nameToApply);
+        invokeSetDeviceName(nameToApply, /* allowRetry= */ false);
     }
 
     @CalledByNative
@@ -501,10 +624,14 @@ public final class WifiP2pBridge {
                             WifiP2pManager.EXTRA_WIFI_STATE,
                             WifiP2pManager.WIFI_P2P_STATE_DISABLED);
             boolean enabled = (state == WifiP2pManager.WIFI_P2P_STATE_ENABLED);
+            p2pEnabled = enabled;
             synchronized (nativeLock) {
                 if (nativeHandle != 0) {
                     WifiP2pBridgeJni.get().onP2pStateChanged(nativeHandle, enabled);
                 }
+            }
+            if (enabled) {
+                maybeRetryPendingDeviceName(null);
             }
         } else if (WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION.equals(action)) {
             requestPeersSafe();
@@ -529,6 +656,7 @@ public final class WifiP2pBridge {
             WifiP2pDevice device = intent.getParcelableExtra(WifiP2pManager.EXTRA_WIFI_P2P_DEVICE);
             if (device != null) {
                 notifyLocalDevice(device);
+                maybeRetryPendingDeviceName(device.deviceName);
             }
         }
     }

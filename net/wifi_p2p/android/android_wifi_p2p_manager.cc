@@ -91,6 +91,7 @@ status_t AndroidWifiP2pManager::Initialize() {
     discovering_ = false;
     listening_ = false;
     local_device_ = WifiP2pLocalDevice{};
+    pending_device_name_.clear();
     pending_wfd_subelements_.clear();
     state_ = WifiP2pState::kIdle;
   }
@@ -210,6 +211,7 @@ status_t AndroidWifiP2pManager::SetDeviceName(const std::string& name) {
     if (state_ == WifiP2pState::kUninitialized || !j_bridge_.obj()) {
       return NO_INIT;
     }
+    pending_device_name_ = name;
     bridge = j_bridge_;
   }
   JNIEnv* env = ave::jni::AttachCurrentThreadIfNeeded();
@@ -738,6 +740,18 @@ void AndroidWifiP2pManager::OnNativeActionSucceeded(std::string operation) {
       }
       NotifyObserver(
           [](WifiP2pObserver* obs) { obs->OnListenStateChanged(false); });
+    } else if (operation == "setDeviceName") {
+      WifiP2pLocalDevice snapshot;
+      {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        if (!pending_device_name_.empty()) {
+          local_device_.device_name = pending_device_name_;
+        }
+        snapshot = local_device_;
+      }
+      NotifyObserver([snapshot](WifiP2pObserver* obs) {
+        obs->OnLocalDeviceChanged(snapshot);
+      });
     } else if (operation == "setWfdInfo") {
       WifiP2pLocalDevice snapshot;
       {
@@ -769,6 +783,12 @@ void AndroidWifiP2pManager::OnNativeActionSucceeded(std::string operation) {
 void AndroidWifiP2pManager::OnNativeActionFailed(std::string operation,
                                                  int reason_code) {
   PostToEventThread([this, operation = std::move(operation), reason_code]() {
+    if (operation == "setDeviceName") {
+      AVE_LOG(LS_WARNING) << "AndroidWifiP2pManager: setDeviceName failed "
+                             "(reason="
+                          << reason_code << ")";
+      return;
+    }
     status_t err = MapWifiP2pFailureReason(reason_code);
     {
       std::lock_guard<std::mutex> lock(state_mutex_);

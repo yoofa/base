@@ -150,7 +150,7 @@ p2p> quit
    - On **Android**, `AndroidWifiP2pManager` maps Subelement 0 (and R2 Subelement 9 on API 31+) onto `WifiP2pWfdInfo`. Any raw subelements or `device_info` flags that `WifiP2pWfdInfo` cannot represent losslessly are rejected with `NOT_SUPPORTED` (never silently dropped).
 
 2. **Android Platform Restrictions**:
-   - `SetDeviceName()`: `WifiP2pManager.setDeviceName` is a hidden/system API; `AndroidWifiP2pManager::SetDeviceName()` returns `NOT_SUPPORTED` without using reflection.
+   - `SetDeviceName()`: Invokes Android's hidden `WifiP2pManager.setDeviceName` via reflection. Requires privileged/platform permissions (`OVERRIDE_WIFI_CONFIG` or `NETWORK_SETTINGS`, e.g., installed in `/system/priv-app/` with a `privapp-permissions` allowlist or platform-signed) on Android 11+; on unprivileged apps the asynchronous failure is logged as a warning without interrupting P2P sessions.
    - `AcceptConnection()`: Inbound P2P connection approval on standard Android apps is handled by the system confirmation dialog; programmatic `AcceptConnection()` returns `NOT_SUPPORTED`.
    - `StartListen()` / `StopListen()`: Supported on Android 13+ (API 33+); returns `NOT_SUPPORTED` on API 26–32.
    - **Peer IP when Android is Group Owner (GO)**:
