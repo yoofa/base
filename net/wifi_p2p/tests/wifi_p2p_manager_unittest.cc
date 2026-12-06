@@ -44,12 +44,12 @@ class SharedFakeBus {
     ~Endpoint() { Close(); }
 
     int fd() const {
-      std::lock_guard<std::mutex> lock(mutex_);
+      std::scoped_lock lock(mutex_);
       return efd_;
     }
 
     void Close() {
-      std::lock_guard<std::mutex> lock(mutex_);
+      std::scoped_lock lock(mutex_);
       if (efd_ >= 0) {
         close(efd_);
         efd_ = -1;
@@ -57,7 +57,7 @@ class SharedFakeBus {
     }
 
     void PushEvent(const std::string& msg) {
-      std::lock_guard<std::mutex> lock(mutex_);
+      std::scoped_lock lock(mutex_);
       if (efd_ < 0) {
         return;
       }
@@ -68,7 +68,7 @@ class SharedFakeBus {
     }
 
     void TriggerFatal() {
-      std::lock_guard<std::mutex> lock(mutex_);
+      std::scoped_lock lock(mutex_);
       broken_ = true;
       if (efd_ >= 0) {
         uint64_t inc = 1;
@@ -78,7 +78,7 @@ class SharedFakeBus {
     }
 
     bool PopEvent(std::string* out, bool* fatal) {
-      std::lock_guard<std::mutex> lock(mutex_);
+      std::scoped_lock lock(mutex_);
       if (broken_) {
         if (fatal) {
           *fatal = true;
@@ -118,12 +118,12 @@ class SharedFakeBus {
   }
 
   void SetResponse(const std::string& prefix_or_cmd, const std::string& reply) {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::scoped_lock lock(mutex_);
     responses_[prefix_or_cmd] = reply;
   }
 
   void AllowSocketPath(const std::string& path, bool allow) {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::scoped_lock lock(mutex_);
     if (allow) {
       disallowed_paths_.erase(path);
     } else {
@@ -132,12 +132,12 @@ class SharedFakeBus {
   }
 
   bool IsPathAllowed(const std::string& path) const {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::scoped_lock lock(mutex_);
     return disallowed_paths_.count(path) == 0;
   }
 
   std::shared_ptr<Endpoint> GetOrCreateEndpoint(const std::string& path) {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::scoped_lock lock(mutex_);
     auto& ep = endpoints_[path];
     if (!ep) {
       ep = std::make_shared<Endpoint>();
@@ -151,7 +151,7 @@ class SharedFakeBus {
   }
 
   status_t HandleRequest(const std::string& cmd, std::string* reply) {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::scoped_lock lock(mutex_);
     commands_.push_back(cmd);
     cv_.notify_all();
 
@@ -161,7 +161,7 @@ class SharedFakeBus {
       return (*reply == "FAIL") ? FAILED_TRANSACTION : OK;
     }
     for (const auto& [k, v] : responses_) {
-      if (cmd.rfind(k, 0) == 0) {
+      if (cmd.starts_with(k)) {
         *reply = v;
         return (*reply == "FAIL") ? FAILED_TRANSACTION : OK;
       }
@@ -175,7 +175,7 @@ class SharedFakeBus {
     return cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms),
                         [this, &prefix]() {
                           for (const auto& c : commands_) {
-                            if (c.rfind(prefix, 0) == 0) {
+                            if (c.starts_with(prefix)) {
                               return true;
                             }
                           }
@@ -184,10 +184,10 @@ class SharedFakeBus {
   }
 
   int CountCommandPrefix(const std::string& prefix) const {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::scoped_lock lock(mutex_);
     int count = 0;
     for (const auto& c : commands_) {
-      if (c.rfind(prefix, 0) == 0) {
+      if (c.starts_with(prefix)) {
         ++count;
       }
     }
@@ -195,7 +195,7 @@ class SharedFakeBus {
   }
 
   std::vector<std::string> GetCommands() const {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::scoped_lock lock(mutex_);
     return commands_;
   }
 
@@ -294,12 +294,12 @@ class FakeIpConfigurator final : public IpConfigurator {
       : state_(std::move(state)) {}
 
   std::string GetInterfaceMacAddress(const std::string& /*ifname*/) override {
-    std::lock_guard<std::mutex> lock(state_->mutex);
+    std::scoped_lock lock(state_->mutex);
     return state_->group_mac;
   }
 
   status_t StartGroupOwner(const GoIpConfig& config) override {
-    std::lock_guard<std::mutex> lock(state_->mutex);
+    std::scoped_lock lock(state_->mutex);
     if (state_->local_ip.empty()) {
       state_->local_ip = config.local_ip;
     }
@@ -310,7 +310,7 @@ class FakeIpConfigurator final : public IpConfigurator {
                                    bool /*allow_single*/,
                                    std::string* local_ip,
                                    std::string* peer_ip) override {
-    std::lock_guard<std::mutex> lock(state_->mutex);
+    std::scoped_lock lock(state_->mutex);
     state_->last_queried_macs = macs;
     if (state_->poll_status == OK) {
       *local_ip = state_->local_ip;
@@ -320,14 +320,14 @@ class FakeIpConfigurator final : public IpConfigurator {
   }
 
   status_t StartGroupClient(const std::string& /*ifname*/) override {
-    std::lock_guard<std::mutex> lock(state_->mutex);
+    std::scoped_lock lock(state_->mutex);
     return state_->start_gc_status;
   }
 
   status_t PollGroupClientAddresses(const std::set<std::string>& macs,
                                     std::string* local_ip,
                                     std::string* peer_ip) override {
-    std::lock_guard<std::mutex> lock(state_->mutex);
+    std::scoped_lock lock(state_->mutex);
     state_->last_queried_macs = macs;
     if (state_->poll_status == OK) {
       *local_ip = state_->local_ip;
@@ -337,7 +337,7 @@ class FakeIpConfigurator final : public IpConfigurator {
   }
 
   void Cleanup() override {
-    std::lock_guard<std::mutex> lock(state_->mutex);
+    std::scoped_lock lock(state_->mutex);
     ++state_->cleanup_calls;
   }
 
@@ -348,43 +348,43 @@ class FakeIpConfigurator final : public IpConfigurator {
 class RecordingObserver final : public WifiP2pObserver {
  public:
   void OnPeersChanged(const std::vector<WifiP2pPeer>& peers) override {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::scoped_lock lock(mutex_);
     last_peers_ = peers;
     ++peers_changed_count_;
     cv_.notify_all();
   }
 
   void OnConnectionRequested(const WifiP2pConnectionRequest& request) override {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::scoped_lock lock(mutex_);
     requests_.push_back(request);
     cv_.notify_all();
   }
 
   void OnGroupStarted(const WifiP2pGroup& group) override {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::scoped_lock lock(mutex_);
     groups_.push_back(group);
-    events_order_.push_back("GroupStarted");
+    events_order_.emplace_back("GroupStarted");
     cv_.notify_all();
   }
 
   void OnConnectionReady(const WifiP2pConnection& connection) override {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::scoped_lock lock(mutex_);
     connections_.push_back(connection);
-    events_order_.push_back("ConnectionReady");
+    events_order_.emplace_back("ConnectionReady");
     cv_.notify_all();
   }
 
   void OnDisconnected() override {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::scoped_lock lock(mutex_);
     ++disconnected_count_;
-    events_order_.push_back("Disconnected");
+    events_order_.emplace_back("Disconnected");
     cv_.notify_all();
   }
 
   void OnError(status_t error) override {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::scoped_lock lock(mutex_);
     errors_.push_back(error);
-    events_order_.push_back("Error");
+    events_order_.emplace_back("Error");
     cv_.notify_all();
   }
 
@@ -529,7 +529,7 @@ TEST_F(WifiP2pManagerTest,
 
   // Emit AP-STA-CONNECTED on the separate Group Interface control socket!
   {
-    std::lock_guard<std::mutex> lock(ip_state_->mutex);
+    std::scoped_lock lock(ip_state_->mutex);
     ip_state_->peer_ip = "192.168.49.12";
     ip_state_->poll_status = OK;
   }
@@ -588,7 +588,7 @@ TEST_F(WifiP2pManagerTest, InboundRequestDeduplicationAndClientModeReady) {
   EXPECT_EQ(bus_->CountCommandPrefix("P2P_CONNECT"), 1);
 
   {
-    std::lock_guard<std::mutex> lock(ip_state_->mutex);
+    std::scoped_lock lock(ip_state_->mutex);
     ip_state_->local_ip = "192.168.49.5";
     ip_state_->peer_ip = "192.168.49.1";
     ip_state_->poll_status = OK;
@@ -630,7 +630,7 @@ TEST_F(WifiP2pManagerTest, CancelFailureAndTimeoutsRecoverToIdle) {
 
   // 3. Group formed -> IP config timeout tears down group cleanly
   {
-    std::lock_guard<std::mutex> lock(ip_state_->mutex);
+    std::scoped_lock lock(ip_state_->mutex);
     ip_state_->poll_status = E_AGAIN;
   }
   bus_->EmitEvent(
@@ -702,7 +702,7 @@ TEST_F(WifiP2pManagerTest, SupplicantTerminatingCleansUpActiveConnection) {
   ASSERT_EQ(mgr->Initialize(), OK);
 
   {
-    std::lock_guard<std::mutex> lock(ip_state_->mutex);
+    std::scoped_lock lock(ip_state_->mutex);
     ip_state_->local_ip = "192.168.49.1";
     ip_state_->peer_ip = "192.168.49.9";
     ip_state_->poll_status = OK;

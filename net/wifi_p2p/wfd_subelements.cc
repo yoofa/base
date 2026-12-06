@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cstdio>
 #include <set>
+#include <string_view>
 
 namespace ave {
 namespace base {
@@ -76,7 +77,7 @@ bool HexToBytes(const std::string& hex_input, std::vector<uint8_t>* out) {
 }
 
 std::string BytesToHex(const std::vector<uint8_t>& bytes) {
-  static constexpr char kHexChars[] = "0123456789abcdef";
+  static constexpr std::string_view kHexChars = "0123456789abcdef";
   std::string out;
   out.reserve(bytes.size() * 2);
   for (uint8_t b : bytes) {
@@ -140,7 +141,7 @@ std::vector<uint8_t> SerializeWfdSubelements(
     const std::vector<WfdSubelementEntry>& entries) {
   std::vector<uint8_t> out;
   for (const auto& entry : entries) {
-    uint16_t len = static_cast<uint16_t>(entry.payload.size());
+    auto len = static_cast<uint16_t>(entry.payload.size());
     out.push_back(entry.id);
     out.push_back(static_cast<uint8_t>((len >> 8) & 0xff));
     out.push_back(static_cast<uint8_t>(len & 0xff));
@@ -152,7 +153,7 @@ std::vector<uint8_t> SerializeWfdSubelements(
 std::string FormatWpaSubelementValueHex(const WfdSubelementEntry& entry) {
   std::vector<uint8_t> buf;
   buf.reserve(2 + entry.payload.size());
-  uint16_t len = static_cast<uint16_t>(entry.payload.size());
+  auto len = static_cast<uint16_t>(entry.payload.size());
   buf.push_back(static_cast<uint8_t>((len >> 8) & 0xff));
   buf.push_back(static_cast<uint8_t>(len & 0xff));
   buf.insert(buf.end(), entry.payload.begin(), entry.payload.end());
@@ -166,13 +167,15 @@ std::vector<uint8_t> BuildWfdSubelementsFromWpaEventHex(
   if (!wfd_dev_info_hex.empty()) {
     std::vector<uint8_t> dev_info;
     if (HexToBytes(wfd_dev_info_hex, &dev_info) && !dev_info.empty()) {
-      entries.push_back({kWfdSubelemDeviceInfo, std::move(dev_info)});
+      entries.push_back(
+          {.id = kWfdSubelemDeviceInfo, .payload = std::move(dev_info)});
     }
   }
   if (!wfd_r2_dev_info_hex.empty()) {
     std::vector<uint8_t> r2_info;
     if (HexToBytes(wfd_r2_dev_info_hex, &r2_info) && !r2_info.empty()) {
-      entries.push_back({kWfdSubelemR2DeviceInfo, std::move(r2_info)});
+      entries.push_back(
+          {.id = kWfdSubelemR2DeviceInfo, .payload = std::move(r2_info)});
     }
   }
   return SerializeWfdSubelements(entries);

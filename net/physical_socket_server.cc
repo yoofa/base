@@ -87,7 +87,7 @@ bool PhysicalSocketServer::InitEpoll() {
   }
 
   // Add wakeup_fd to epoll
-  struct epoll_event ev {};
+  struct epoll_event ev{};
   ev.events = EPOLLIN;
   ev.data.ptr = nullptr;  // nullptr means wakeup event
   if (::epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, wakeup_fd_, &ev) < 0) {
@@ -146,7 +146,10 @@ bool PhysicalSocketServer::Wait(int32_t cms) {
     if (events[i].data.ptr == nullptr) {
       // Wakeup event - drain the eventfd
       uint64_t val{};
-      ::read(wakeup_fd_, &val, sizeof(val));
+      const ssize_t n = ::read(wakeup_fd_, &val, sizeof(val));
+      if (n < 0 && errno != EAGAIN && errno != EINTR) {
+        AVE_LOG(LS_WARNING) << "wakeup_fd read failed: " << strerror(errno);
+      }
       continue;
     }
 
@@ -184,7 +187,10 @@ bool PhysicalSocketServer::Wait(int32_t cms) {
 void PhysicalSocketServer::WakeUp() {
   if (wakeup_fd_ >= 0) {
     uint64_t val = 1;
-    ::write(wakeup_fd_, &val, sizeof(val));
+    const ssize_t n = ::write(wakeup_fd_, &val, sizeof(val));
+    if (n < 0 && errno != EAGAIN && errno != EINTR) {
+      AVE_LOG(LS_WARNING) << "wakeup_fd write failed: " << strerror(errno);
+    }
   }
 }
 
@@ -232,7 +238,7 @@ void PhysicalSocketServer::UpdateEpoll(Dispatcher* dispatcher, bool add) {
     return;
   }
 
-  struct epoll_event ev {};
+  struct epoll_event ev{};
   ev.events = DispatcherEventsToEpollEvents(dispatcher->GetRequestedEvents());
   ev.data.ptr = dispatcher;
 

@@ -32,9 +32,10 @@ namespace net {
 namespace mdns {
 namespace {
 
-constexpr char kLocalDomain[] = "local.";
-constexpr char kDnsSdServicesType[] = "_services._dns-sd._udp.";
-constexpr char kDnsSdServicesQueryName[] = "_services._dns-sd._udp.local.";
+constexpr std::string_view kLocalDomain = "local.";
+constexpr std::string_view kDnsSdServicesType = "_services._dns-sd._udp.";
+constexpr std::string_view kDnsSdServicesQueryName =
+    "_services._dns-sd._udp.local.";
 constexpr size_t kPacketWords = 512;
 
 bool EqualsIgnoreCase(std::string_view a, std::string_view b) {
@@ -88,7 +89,7 @@ class DiscoveryState final
                  MdnsDiscoveryCallbacks callbacks)
       : manager_(std::move(manager)),
         service_type_(std::move(service_type)),
-        query_name_(service_type_ + kLocalDomain),
+        query_name_(service_type_ + std::string(kLocalDomain)),
         is_dns_sd_services_query_(service_type_ == kDnsSdServicesType),
         callbacks_(std::move(callbacks)) {}
 
@@ -331,43 +332,50 @@ class RegistrationState final
   }
 
  private:
-  static mdns_string_t MakeString(const std::string& value) {
-    return {value.data(), value.size()};
+  static mdns_string_t MakeString(std::string_view value) {
+    return {.str = value.data(), .length = value.size()};
   }
 
   void BuildRecords() {
-    dns_sd_ptr_record_ = {MakeString(kDnsSdServicesQueryName),
-                          MDNS_RECORDTYPE_PTR,
-                          {.ptr = {MakeString(service_type_name_)}},
-                          0,
-                          0};
-    ptr_record_ = {MakeString(service_type_name_),
-                   MDNS_RECORDTYPE_PTR,
-                   {.ptr = {MakeString(instance_name_)}},
-                   0,
-                   0};
-    srv_record_ = {MakeString(instance_name_),
-                   MDNS_RECORDTYPE_SRV,
-                   {.srv = {0, 0, service_info_.port, MakeString(host_name_)}},
-                   0,
-                   0};
+    dns_sd_ptr_record_ = {
+        .name = MakeString(kDnsSdServicesQueryName),
+        .type = MDNS_RECORDTYPE_PTR,
+        .data = {.ptr = {.name = MakeString(service_type_name_)}},
+        .rclass = 0,
+        .ttl = 0};
+    ptr_record_ = {.name = MakeString(service_type_name_),
+                   .type = MDNS_RECORDTYPE_PTR,
+                   .data = {.ptr = {.name = MakeString(instance_name_)}},
+                   .rclass = 0,
+                   .ttl = 0};
+    srv_record_ = {.name = MakeString(instance_name_),
+                   .type = MDNS_RECORDTYPE_SRV,
+                   .data = {.srv = {.priority = 0,
+                                    .weight = 0,
+                                    .port = service_info_.port,
+                                    .name = MakeString(host_name_)}},
+                   .rclass = 0,
+                   .ttl = 0};
     for (const IPAddress& address : service_info_.addresses) {
       if (address.family() == AF_INET && !has_ipv4_) {
         sockaddr_in address4{};
         address4.sin_family = AF_INET;
         address4.sin_addr = address.ipv4();
-        a_record_ = {
-            MakeString(host_name_), MDNS_RECORDTYPE_A, {.a = {address4}}, 0, 0};
+        a_record_ = {.name = MakeString(host_name_),
+                     .type = MDNS_RECORDTYPE_A,
+                     .data = {.a = {.addr = address4}},
+                     .rclass = 0,
+                     .ttl = 0};
         has_ipv4_ = true;
       } else if (address.family() == AF_INET6 && !has_ipv6_) {
         sockaddr_in6 address6{};
         address6.sin6_family = AF_INET6;
         address6.sin6_addr = address.ipv6();
-        aaaa_record_ = {MakeString(host_name_),
-                        MDNS_RECORDTYPE_AAAA,
-                        {.aaaa = {address6}},
-                        0,
-                        0};
+        aaaa_record_ = {.name = MakeString(host_name_),
+                        .type = MDNS_RECORDTYPE_AAAA,
+                        .data = {.aaaa = {.addr = address6}},
+                        .rclass = 0,
+                        .ttl = 0};
         has_ipv6_ = true;
       }
     }
@@ -376,12 +384,13 @@ class RegistrationState final
       txt_values_.emplace_back(value.begin(), value.end());
     }
     for (size_t index = 0; index < txt_keys_.size(); ++index) {
-      txt_records_.push_back({MakeString(instance_name_),
-                              MDNS_RECORDTYPE_TXT,
-                              {.txt = {MakeString(txt_keys_[index]),
-                                       MakeString(txt_values_[index])}},
-                              0,
-                              0});
+      txt_records_.push_back(
+          {.name = MakeString(instance_name_),
+           .type = MDNS_RECORDTYPE_TXT,
+           .data = {.txt = {.key = MakeString(txt_keys_[index]),
+                            .value = MakeString(txt_values_[index])}},
+           .rclass = 0,
+           .ttl = 0});
     }
   }
 
@@ -806,8 +815,9 @@ class SocketThreadMdnsManager final : public MdnsManager {
 
   MdnsError Initialize() override {
     std::scoped_lock lock(state_->mutex);
-    if (state_->initialized)
+    if (state_->initialized) {
       return MdnsError::kAlreadyActive;
+    }
     if (owned_io_thread_) {
       owned_io_thread_->Start();
     }
@@ -818,8 +828,9 @@ class SocketThreadMdnsManager final : public MdnsManager {
   void Deinitialize() override {
     {
       std::scoped_lock lock(state_->mutex);
-      if (!state_->initialized)
+      if (!state_->initialized) {
         return;
+      }
       state_->initialized = false;
     }
     state_->io_thread->Invoke([state = state_] {
@@ -860,8 +871,9 @@ class SocketThreadMdnsManager final : public MdnsManager {
       MdnsServiceInfo service_info,
       MdnsRegistrationCallbacks callbacks,
       std::unique_ptr<MdnsRegistration>* registration) override {
-    if (!IsInitialized())
+    if (!IsInitialized()) {
       return MdnsError::kNotInitialized;
+    }
     if (!registration ||
         NormalizeMdnsServiceInfo(&service_info, true) != MdnsError::kOk) {
       return MdnsError::kInvalidArgument;
@@ -870,7 +882,7 @@ class SocketThreadMdnsManager final : public MdnsManager {
         MdnsNetworkScopeKind::kAllInterfaces) {
       return MdnsError::kUnsupported;
     }
-    uint64_t operation_id;
+    uint64_t operation_id = 0;
     {
       std::scoped_lock lock(state_->mutex);
       operation_id = state_->next_operation_id++;
@@ -897,8 +909,9 @@ class SocketThreadMdnsManager final : public MdnsManager {
                            MdnsNetworkScope network_scope,
                            MdnsDiscoveryCallbacks callbacks,
                            std::unique_ptr<MdnsDiscovery>* discovery) override {
-    if (!IsInitialized())
+    if (!IsInitialized()) {
       return MdnsError::kNotInitialized;
+    }
 #if defined(__ANDROID__)
     return MdnsError::kUnsupported;
 #else
@@ -909,9 +922,10 @@ class SocketThreadMdnsManager final : public MdnsManager {
         NormalizeMdnsServiceInfo(&request, false) != MdnsError::kOk) {
       return MdnsError::kInvalidArgument;
     }
-    if (network_scope.kind != MdnsNetworkScopeKind::kAllInterfaces)
+    if (network_scope.kind != MdnsNetworkScopeKind::kAllInterfaces) {
       return MdnsError::kUnsupported;
-    uint64_t operation_id;
+    }
+    uint64_t operation_id = 0;
     {
       std::scoped_lock lock(state_->mutex);
       operation_id = state_->next_operation_id++;
@@ -926,8 +940,9 @@ class SocketThreadMdnsManager final : public MdnsManager {
         state_->discoveries.emplace(operation_id, state);
       }
     });
-    if (!started)
+    if (!started) {
       return MdnsError::kNetworkUnavailable;
+    }
     *discovery = std::make_unique<DiscoveryOperation>(state_, operation_id);
     return MdnsError::kOk;
 #endif
@@ -937,8 +952,9 @@ class SocketThreadMdnsManager final : public MdnsManager {
       MdnsServiceInfo service_info,
       MdnsResolveCallbacks callbacks,
       std::unique_ptr<MdnsResolution>* resolution) override {
-    if (!IsInitialized())
+    if (!IsInitialized()) {
       return MdnsError::kNotInitialized;
+    }
     if (!resolution ||
         NormalizeMdnsServiceInfo(&service_info, false) != MdnsError::kOk ||
         service_info.service_name.empty()) {
@@ -948,7 +964,7 @@ class SocketThreadMdnsManager final : public MdnsManager {
         MdnsNetworkScopeKind::kAllInterfaces) {
       return MdnsError::kUnsupported;
     }
-    uint64_t operation_id;
+    uint64_t operation_id = 0;
     {
       std::scoped_lock lock(state_->mutex);
       operation_id = state_->next_operation_id++;

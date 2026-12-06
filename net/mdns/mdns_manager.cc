@@ -4,14 +4,15 @@
 
 #include <algorithm>
 #include <cctype>
+#include <string_view>
 
 #include "base/net/mdns/mdns_manager_platform.h"
 
 namespace ave::base::net::mdns {
 namespace {
 
-constexpr char kLocalDomain[] = "local.";
-constexpr char kDnsSdServicesType[] = "_services._dns-sd._udp.";
+constexpr std::string_view kLocalDomain = "local.";
+constexpr std::string_view kDnsSdServicesType = "_services._dns-sd._udp.";
 
 bool IsServiceLabel(const std::string& label) {
   return label.size() >= 2 && label.starts_with("_") &&
@@ -27,12 +28,16 @@ MdnsNetworkScope MdnsNetworkScope::AllInterfaces() {
 }
 
 MdnsNetworkScope MdnsNetworkScope::InterfaceIndex(uint32_t interface_index) {
-  return {MdnsNetworkScopeKind::kInterfaceIndex, interface_index, 0};
+  return {.kind = MdnsNetworkScopeKind::kInterfaceIndex,
+          .interface_index = interface_index,
+          .android_network_handle = 0};
 }
 
 MdnsNetworkScope MdnsNetworkScope::AndroidNetworkHandle(
     uint64_t network_handle) {
-  return {MdnsNetworkScopeKind::kAndroidNetworkHandle, 0, network_handle};
+  return {.kind = MdnsNetworkScopeKind::kAndroidNetworkHandle,
+          .interface_index = 0,
+          .android_network_handle = network_handle};
 }
 
 MdnsError NormalizeMdnsServiceInfo(MdnsServiceInfo* service_info,

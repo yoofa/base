@@ -161,7 +161,7 @@ ssize_t CachedDataSource::ReadAtLocked(off64_t offset,
 
     auto block = FindBlockLocked(offset);
     if (block != blocks_.end()) {
-      const size_t index = static_cast<size_t>(offset - block->offset);
+      const auto index = static_cast<size_t>(offset - block->offset);
       const size_t count = std::min(size - copied, block->bytes.size() - index);
       memcpy(static_cast<uint8_t*>(data) + copied, block->bytes.data() + index,
              count);

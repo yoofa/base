@@ -139,16 +139,15 @@ static void JNI_WifiP2pBridge_OnP2pStateChanged(JNIEnv* /*env*/,
   mgr->OnNativeP2pStateChanged(enabled == JNI_TRUE);
 }
 
-static void JNI_WifiP2pBridge_OnLocalDeviceChanged(
-    JNIEnv* /*env*/,
-    jlong handle,
-    std::string& device_name,
-    std::string& device_address) {
+static void JNI_WifiP2pBridge_OnLocalDeviceChanged(JNIEnv* /*env*/,
+                                                   jlong handle,
+                                                   std::string& deviceName,
+                                                   std::string& deviceAddress) {
   if (handle == 0) {
     return;
   }
   auto* mgr = reinterpret_cast<AndroidWifiP2pManager*>(handle);
-  mgr->OnNativeLocalDeviceChanged(device_name, device_address);
+  mgr->OnNativeLocalDeviceChanged(deviceName, deviceAddress);
 }
 
 static void JNI_WifiP2pBridge_OnPeersUpdated(
@@ -157,13 +156,13 @@ static void JNI_WifiP2pBridge_OnPeersUpdated(
     std::vector<std::string>& addresses,
     std::vector<std::string>& names,
     std::vector<int32_t>& /*statuses*/,
-    std::vector<bool>& group_owners,
-    std::vector<bool>& wfd_enabled,
-    std::vector<int32_t>& wfd_device_info,
-    std::vector<int32_t>& wfd_ctrl_port,
-    std::vector<int32_t>& wfd_max_tp,
-    std::vector<bool>& wfd_has_r2,
-    std::vector<int32_t>& wfd_r2_info) {
+    std::vector<bool>& groupOwners,
+    std::vector<bool>& wfdEnabled,
+    std::vector<int32_t>& wfdDeviceInfo,
+    std::vector<int32_t>& wfdCtrlPort,
+    std::vector<int32_t>& wfdMaxThroughput,
+    std::vector<bool>& wfdHasR2,
+    std::vector<int32_t>& wfdR2DeviceInfo) {
   if (handle == 0) {
     return;
   }
@@ -182,19 +181,20 @@ static void JNI_WifiP2pBridge_OnPeersUpdated(
       peer.device_name = std::move(names[i]);
     }
     peer.group_capability =
-        (i < group_owners.size() && group_owners[i]) ? 0x01 : 0x00;
-    if (i < wfd_enabled.size() && wfd_enabled[i]) {
-      uint16_t dev_info = (i < wfd_device_info.size())
-                              ? static_cast<uint16_t>(wfd_device_info[i])
+        (i < groupOwners.size() && groupOwners[i]) ? 0x01 : 0x00;
+    if (i < wfdEnabled.size() && wfdEnabled[i]) {
+      uint16_t dev_info = (i < wfdDeviceInfo.size())
+                              ? static_cast<uint16_t>(wfdDeviceInfo[i])
                               : 0;
-      uint16_t ctrl_port = (i < wfd_ctrl_port.size())
-                               ? static_cast<uint16_t>(wfd_ctrl_port[i])
-                               : 0;
-      uint16_t max_tp =
-          (i < wfd_max_tp.size()) ? static_cast<uint16_t>(wfd_max_tp[i]) : 0;
-      bool has_r2 = (i < wfd_has_r2.size()) && wfd_has_r2[i];
-      uint16_t r2_info =
-          (i < wfd_r2_info.size()) ? static_cast<uint16_t>(wfd_r2_info[i]) : 0;
+      uint16_t ctrl_port =
+          (i < wfdCtrlPort.size()) ? static_cast<uint16_t>(wfdCtrlPort[i]) : 0;
+      uint16_t max_tp = (i < wfdMaxThroughput.size())
+                            ? static_cast<uint16_t>(wfdMaxThroughput[i])
+                            : 0;
+      bool has_r2 = (i < wfdHasR2.size()) && wfdHasR2[i];
+      uint16_t r2_info = (i < wfdR2DeviceInfo.size())
+                             ? static_cast<uint16_t>(wfdR2DeviceInfo[i])
+                             : 0;
       peer.wfd_subelements = BuildWfdSubelementsFromAndroid(
           dev_info, ctrl_port, max_tp, has_r2, r2_info);
     }
@@ -208,24 +208,24 @@ static void JNI_WifiP2pBridge_OnPeersUpdated(
 static void JNI_WifiP2pBridge_OnGroupAndConnectionUpdated(
     JNIEnv* /*env*/,
     jlong handle,
-    jboolean is_group_owner,
-    std::string& interface_name,
+    jboolean isGroupOwner,
+    std::string& interfaceName,
     std::string& ssid,
-    jint frequency_mhz,
-    std::string& local_interface_mac,
-    std::string& group_owner_address,
-    std::string& peer_device_address,
-    std::string& local_ip,
-    std::string& peer_ip,
-    jint client_count) {
+    jint frequencyMhz,
+    std::string& localInterfaceMac,
+    std::string& groupOwnerAddress,
+    std::string& peerDeviceAddress,
+    std::string& localIp,
+    std::string& peerIp,
+    jint clientCount) {
   if (handle == 0) {
     return;
   }
   auto* mgr = reinterpret_cast<AndroidWifiP2pManager*>(handle);
   mgr->OnNativeGroupAndConnectionUpdated(
-      is_group_owner == JNI_TRUE, interface_name, ssid, frequency_mhz,
-      local_interface_mac, group_owner_address, peer_device_address, local_ip,
-      peer_ip, client_count);
+      isGroupOwner == JNI_TRUE, interfaceName, ssid, frequencyMhz,
+      localInterfaceMac, groupOwnerAddress, peerDeviceAddress, localIp, peerIp,
+      clientCount);
 }
 
 static void JNI_WifiP2pBridge_OnGroupRemoved(JNIEnv* /*env*/, jlong handle) {
@@ -258,12 +258,12 @@ static void JNI_WifiP2pBridge_OnActionSucceeded(JNIEnv* /*env*/,
 static void JNI_WifiP2pBridge_OnActionFailed(JNIEnv* /*env*/,
                                              jlong handle,
                                              std::string& operation,
-                                             jint reason_code) {
+                                             jint reasonCode) {
   if (handle == 0) {
     return;
   }
   auto* mgr = reinterpret_cast<AndroidWifiP2pManager*>(handle);
-  mgr->OnNativeActionFailed(operation, reason_code);
+  mgr->OnNativeActionFailed(operation, reasonCode);
 }
 
 }  // namespace jni

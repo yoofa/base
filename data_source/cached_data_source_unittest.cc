@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <future>
@@ -73,8 +74,8 @@ TEST(CachedDataSourceTest, PrefetchesAndReadsAcrossBlocks) {
   EXPECT_EQ(byte, 0);
   ASSERT_TRUE(source->WaitForRequest(2 * kBlock));
 
-  uint8_t bytes[2]{};
-  EXPECT_EQ(cache.ReadAt(kBlock - 1, bytes, sizeof(bytes)), 2);
+  std::array<uint8_t, 2> bytes{};
+  EXPECT_EQ(cache.ReadAt(kBlock - 1, bytes.data(), bytes.size()), 2);
   EXPECT_EQ(bytes[0], 0);
   EXPECT_EQ(bytes[1], 1);
   EXPECT_EQ(cache.ReadAt(kBlock, &byte, 1), 1);
@@ -83,28 +84,28 @@ TEST(CachedDataSourceTest, PrefetchesAndReadsAcrossBlocks) {
 
 TEST(CachedDataSourceTest, SeeksOutsideCacheAndReturnsShortReadAtEof) {
   CachedDataSource cache(std::make_shared<TestSource>());
-  uint8_t bytes[8]{};
-  ASSERT_EQ(cache.ReadAt(0, bytes, sizeof(bytes)), 8);
-  EXPECT_EQ(cache.ReadAt(kFileSize - 3, bytes, sizeof(bytes)), 3);
+  std::array<uint8_t, 8> bytes{};
+  ASSERT_EQ(cache.ReadAt(0, bytes.data(), bytes.size()), 8);
+  EXPECT_EQ(cache.ReadAt(kFileSize - 3, bytes.data(), bytes.size()), 3);
   EXPECT_EQ(bytes[0], static_cast<uint8_t>(kFileSize / kBlock));
-  EXPECT_EQ(cache.ReadAt(kFileSize, bytes, sizeof(bytes)), 0);
-  EXPECT_EQ(cache.ReadAt(0, bytes, sizeof(bytes)), 8);
+  EXPECT_EQ(cache.ReadAt(kFileSize, bytes.data(), bytes.size()), 0);
+  EXPECT_EQ(cache.ReadAt(0, bytes.data(), bytes.size()), 8);
 }
 
 TEST(CachedDataSourceTest, SequentialReadAndSeekUseAnIndependentPosition) {
   CachedDataSource cache(std::make_shared<TestSource>());
   EXPECT_TRUE(cache.Flags() & DataSource::kSeekable);
-  uint8_t bytes[4]{};
+  std::array<uint8_t, 4> bytes{};
   ASSERT_EQ(cache.Seek(kBlock - 1, SEEK_SET), kBlock - 1);
-  ASSERT_EQ(cache.ReadAt(0, bytes, sizeof(bytes)), 4);
-  ASSERT_EQ(cache.Read(bytes, sizeof(bytes)), 4);
+  ASSERT_EQ(cache.ReadAt(0, bytes.data(), bytes.size()), 4);
+  ASSERT_EQ(cache.Read(bytes.data(), bytes.size()), 4);
   EXPECT_EQ(bytes[0], 0);
   EXPECT_EQ(bytes[1], 1);
   EXPECT_EQ(cache.Seek(-2, SEEK_CUR), kBlock + 1);
 
   ASSERT_EQ(cache.Seek(-3, SEEK_END), kFileSize - 3);
-  ASSERT_EQ(cache.Read(bytes, sizeof(bytes)), 3);
-  EXPECT_EQ(cache.Read(bytes, sizeof(bytes)), 0);
+  ASSERT_EQ(cache.Read(bytes.data(), bytes.size()), 3);
+  EXPECT_EQ(cache.Read(bytes.data(), bytes.size()), 0);
   EXPECT_EQ(cache.Seek(std::numeric_limits<off64_t>::max(), SEEK_CUR),
             BAD_VALUE);
   EXPECT_EQ(cache.Seek(-1, SEEK_SET), BAD_VALUE);

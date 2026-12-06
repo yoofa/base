@@ -137,7 +137,8 @@ class AndroidMdnsManager final : public MdnsManager {
       }
       op_id = state_->next_operation_id++;
       state_->registrations.emplace(
-          op_id, RegistrationEntry{service_info, std::move(callbacks)});
+          op_id, RegistrationEntry{.service_info = service_info,
+                                   .callbacks = std::move(callbacks)});
     }
 
     JNIEnv* env = ave::jni::AttachCurrentThreadIfNeeded();

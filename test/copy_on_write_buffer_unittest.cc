@@ -45,7 +45,7 @@ TEST(CopyOnWriteBufferTest, MoveConstructor) {
   CopyOnWriteBuffer buf2(std::move(buf1));
   EXPECT_EQ(buf2.data(), ptr);
   EXPECT_EQ(buf2.size(), 10u);
-  EXPECT_EQ(buf1.size(), 0u);
+  EXPECT_EQ(buf1.size(), 0u);  // NOLINT(bugprone-use-after-move)
 }
 
 TEST(CopyOnWriteBufferTest, StringConstructor) {

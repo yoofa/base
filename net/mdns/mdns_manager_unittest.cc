@@ -40,7 +40,7 @@ TEST(MdnsManagerTest, CreatesSocketThreadWhenNotProvided) {
 TEST(MdnsManagerTest, RegistersServiceOnSharedSocketThread) {
   SocketThread io_thread;
   io_thread.Start();
-  auto manager = MdnsManager::Create({&io_thread});
+  auto manager = MdnsManager::Create({.io_thread = &io_thread});
   ASSERT_EQ(manager->Initialize(), MdnsError::kOk);
 
   MdnsServiceInfo info;

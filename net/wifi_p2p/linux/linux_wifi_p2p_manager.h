@@ -36,7 +36,7 @@ namespace wifi_p2p {
 class LinuxWifiP2pManager final : public WifiP2pManager {
  public:
   explicit LinuxWifiP2pManager(
-      const WifiP2pConfig& config,
+      WifiP2pConfig config,
       std::unique_ptr<WpaCtrlChannelFactory> channel_factory = nullptr,
       std::unique_ptr<IpConfigurator> ip_configurator = nullptr);
   ~LinuxWifiP2pManager() override;

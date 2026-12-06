@@ -80,11 +80,11 @@ status_t WpaCtrlConnection::Open(const std::string& ctrl_path) {
   }
 
   {
-    std::lock_guard<std::mutex> cmd_lock(cmd_mutex_);
+    std::scoped_lock cmd_lock(cmd_mutex_);
     cmd_ctrl_ = cmd;
   }
   {
-    std::lock_guard<std::mutex> ev_lock(event_mutex_);
+    std::scoped_lock ev_lock(event_mutex_);
     event_ctrl_ = ev;
     event_attached_ = true;
   }
@@ -106,7 +106,7 @@ status_t WpaCtrlConnection::OpenEventOnly(const std::string& ctrl_path) {
     return FAILED_TRANSACTION;
   }
 
-  std::lock_guard<std::mutex> ev_lock(event_mutex_);
+  std::scoped_lock ev_lock(event_mutex_);
   event_ctrl_ = ev;
   event_attached_ = true;
   return OK;
@@ -114,7 +114,7 @@ status_t WpaCtrlConnection::OpenEventOnly(const std::string& ctrl_path) {
 
 void WpaCtrlConnection::Close() {
   {
-    std::lock_guard<std::mutex> ev_lock(event_mutex_);
+    std::scoped_lock ev_lock(event_mutex_);
     if (event_ctrl_) {
       if (event_attached_) {
         wpa_ctrl_detach(event_ctrl_);
@@ -125,7 +125,7 @@ void WpaCtrlConnection::Close() {
     }
   }
   {
-    std::lock_guard<std::mutex> cmd_lock(cmd_mutex_);
+    std::scoped_lock cmd_lock(cmd_mutex_);
     if (cmd_ctrl_) {
       wpa_ctrl_close(cmd_ctrl_);
       cmd_ctrl_ = nullptr;
@@ -135,7 +135,7 @@ void WpaCtrlConnection::Close() {
 
 status_t WpaCtrlConnection::Request(const std::string& command,
                                     std::string* reply) {
-  std::lock_guard<std::mutex> cmd_lock(cmd_mutex_);
+  std::scoped_lock cmd_lock(cmd_mutex_);
   if (!cmd_ctrl_) {
     return NO_INIT;
   }
@@ -163,14 +163,14 @@ status_t WpaCtrlConnection::Request(const std::string& command,
   if (out == "UNKNOWN COMMAND") {
     return NOT_SUPPORTED;
   }
-  if (out.rfind("FAIL", 0) == 0) {
+  if (out.starts_with("FAIL")) {
     return FAILED_TRANSACTION;
   }
   return OK;
 }
 
 int WpaCtrlConnection::GetEventFd() const {
-  std::lock_guard<std::mutex> ev_lock(event_mutex_);
+  std::scoped_lock ev_lock(event_mutex_);
   if (!event_ctrl_) {
     return -1;
   }
@@ -182,7 +182,7 @@ bool WpaCtrlConnection::ReceiveEvent(std::string* event_out,
   if (fatal_error) {
     *fatal_error = false;
   }
-  std::lock_guard<std::mutex> ev_lock(event_mutex_);
+  std::scoped_lock ev_lock(event_mutex_);
   if (!event_ctrl_) {
     if (fatal_error) {
       *fatal_error = true;

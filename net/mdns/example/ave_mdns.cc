@@ -28,7 +28,7 @@ using ave::base::net::mdns::MdnsRegistrationCallbacks;
 using ave::base::net::mdns::MdnsServiceInfo;
 
 enum class Mode { kDiscovery, kService };
-constexpr char kDnsSdServicesType[] = "_services._dns-sd._udp.";
+constexpr std::string_view kDnsSdServicesType = "_services._dns-sd._udp.";
 constexpr auto kDiscoveryDuration = std::chrono::seconds(2);
 
 std::atomic<bool> g_running = true;
@@ -98,7 +98,7 @@ int RunDiscovery(MdnsManager* manager) {
 
   std::unique_ptr<MdnsDiscovery> discovery;
   const MdnsError error = manager->StartDiscovery(
-      kDnsSdServicesType, MdnsNetworkScope::AllInterfaces(),
+      std::string(kDnsSdServicesType), MdnsNetworkScope::AllInterfaces(),
       std::move(callbacks), &discovery);
   if (error != MdnsError::kOk) {
     std::cerr << "StartDiscovery failed: " << static_cast<int>(error) << "\n";

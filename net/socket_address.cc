@@ -284,10 +284,10 @@ bool SocketAddress::FromSockAddr(const sockaddr_in& saddr) {
 
 SocketAddress EmptySocketAddressWithFamily(int family) {
   if (family == AF_INET) {
-    return SocketAddress(IPAddress(INADDR_ANY), 0);
+    return {IPAddress(INADDR_ANY), 0};
   }
   if (family == AF_INET6) {
-    return SocketAddress(IPAddress(in6addr_any), 0);
+    return {IPAddress(in6addr_any), 0};
   }
   return {};
 }

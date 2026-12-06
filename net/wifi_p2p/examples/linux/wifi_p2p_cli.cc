@@ -9,13 +9,14 @@
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
-#include <signal.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <cerrno>
+#include <csignal>
 #include <cstdio>
 #include <cstring>
 #include <iostream>
@@ -23,6 +24,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -48,7 +50,7 @@ using ave::base::net::wifi_p2p::WifiP2pStateToString;
 using ave::base::net::wifi_p2p::WifiP2pWpsMethod;
 using ave::base::net::wifi_p2p::WifiP2pWpsMethodToString;
 
-int g_sig_pipe[2] = {-1, -1};
+std::array<int, 2> g_sig_pipe = {-1, -1};
 
 void SignalHandler(int /*signum*/) {
   if (g_sig_pipe[1] >= 0) {
@@ -59,7 +61,7 @@ void SignalHandler(int /*signum*/) {
 }
 
 std::string BytesToHexString(const std::vector<uint8_t>& data) {
-  static constexpr char kHex[] = "0123456789abcdef";
+  static constexpr std::string_view kHex = "0123456789abcdef";
   std::string out;
   out.reserve(data.size() * 2);
   for (uint8_t b : data) {
@@ -182,13 +184,13 @@ class TcpEchoHelper {
       close(fd);
       return false;
     }
-    char buf[1024] = {};
-    ssize_t n = recv(fd, buf, sizeof(buf) - 1, 0);
+    std::array<char, 1024> buf{};
+    ssize_t n = recv(fd, buf.data(), buf.size() - 1, 0);
     close(fd);
     if (n <= 0) {
       return false;
     }
-    std::string reply(buf, static_cast<size_t>(n));
+    std::string reply(buf.data(), static_cast<size_t>(n));
     while (!reply.empty() && (reply.back() == '\n' || reply.back() == '\r')) {
       reply.pop_back();
     }
@@ -215,17 +217,17 @@ class TcpEchoHelper {
       if (client < 0) {
         continue;
       }
-      char peer_ip[INET_ADDRSTRLEN] = {};
-      inet_ntop(AF_INET, &peer.sin_addr, peer_ip, sizeof(peer_ip));
-      char buf[1024] = {};
-      ssize_t n = recv(client, buf, sizeof(buf) - 1, 0);
+      std::array<char, INET_ADDRSTRLEN> peer_ip{};
+      inet_ntop(AF_INET, &peer.sin_addr, peer_ip.data(), peer_ip.size());
+      std::array<char, 1024> buf{};
+      ssize_t n = recv(client, buf.data(), buf.size() - 1, 0);
       if (n > 0) {
-        send(client, buf, static_cast<size_t>(n), 0);
-        std::string text(buf, static_cast<size_t>(n));
+        send(client, buf.data(), static_cast<size_t>(n), 0);
+        std::string text(buf.data(), static_cast<size_t>(n));
         while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) {
           text.pop_back();
         }
-        std::cout << "\n[ECHO-SERVER] From " << peer_ip << ": " << text
+        std::cout << "\n[ECHO-SERVER] From " << peer_ip.data() << ": " << text
                   << "\np2p> " << std::flush;
       }
       close(client);
@@ -240,7 +242,7 @@ class TcpEchoHelper {
 class CliObserver final : public WifiP2pObserver {
  public:
   void OnPeersChanged(const std::vector<WifiP2pPeer>& peers) override {
-    std::lock_guard<std::mutex> lock(print_mutex_);
+    std::scoped_lock lock(print_mutex_);
     std::cout << "\n[EVENT] Peers updated (" << peers.size() << " total)\n";
     for (const auto& p : peers) {
       std::cout << "  Name: "
@@ -259,7 +261,7 @@ class CliObserver final : public WifiP2pObserver {
   }
 
   void OnConnectionRequested(const WifiP2pConnectionRequest& request) override {
-    std::lock_guard<std::mutex> lock(print_mutex_);
+    std::scoped_lock lock(print_mutex_);
     std::cout << "\n[EVENT] Connection requested\n"
               << "  Peer: " << request.peer_address;
     if (!request.peer_name.empty()) {
@@ -274,7 +276,7 @@ class CliObserver final : public WifiP2pObserver {
   }
 
   void OnGroupStarted(const WifiP2pGroup& group) override {
-    std::lock_guard<std::mutex> lock(print_mutex_);
+    std::scoped_lock lock(print_mutex_);
     std::cout << "\n[EVENT] Group started\n"
               << "  Interface: " << group.interface_name << "\n"
               << "  Role: " << WifiP2pGroupRoleToString(group.role) << "\n";
@@ -291,7 +293,7 @@ class CliObserver final : public WifiP2pObserver {
   }
 
   void OnConnectionReady(const WifiP2pConnection& connection) override {
-    std::lock_guard<std::mutex> lock(print_mutex_);
+    std::scoped_lock lock(print_mutex_);
     std::cout << "\n[EVENT] Connection ready\n"
               << "  Interface: " << connection.group.interface_name << "\n"
               << "  Role: " << WifiP2pGroupRoleToString(connection.group.role)
@@ -303,12 +305,12 @@ class CliObserver final : public WifiP2pObserver {
   }
 
   void OnDisconnected() override {
-    std::lock_guard<std::mutex> lock(print_mutex_);
+    std::scoped_lock lock(print_mutex_);
     std::cout << "\n[EVENT] Disconnected\np2p> " << std::flush;
   }
 
   void OnError(status_t error) override {
-    std::lock_guard<std::mutex> lock(print_mutex_);
+    std::scoped_lock lock(print_mutex_);
     std::cout << "\n[EVENT] Error: " << StatusToString(error) << " (" << error
               << ")\np2p> " << std::flush;
   }
@@ -378,7 +380,7 @@ int main(int argc, char* argv[]) {
     }
   }
 
-  if (pipe(g_sig_pipe) != 0) {
+  if (pipe(g_sig_pipe.data()) != 0) {
     std::perror("pipe");
     return 1;
   }
@@ -419,13 +421,13 @@ int main(int argc, char* argv[]) {
   std::string line_buf;
   bool running = true;
   while (running) {
-    struct pollfd pfds[2]{};
+    std::array<struct pollfd, 2> pfds{};
     pfds[0].fd = STDIN_FILENO;
     pfds[0].events = POLLIN;
     pfds[1].fd = g_sig_pipe[0];
     pfds[1].events = POLLIN;
 
-    int pr = poll(pfds, 2, -1);
+    int pr = poll(pfds.data(), pfds.size(), -1);
     if (pr < 0) {
       if (errno == EINTR) {
         continue;

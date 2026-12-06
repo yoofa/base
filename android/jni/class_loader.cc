@@ -42,9 +42,9 @@ class ClassLoader {
                                                  const char* c_name) {
     // ClassLoader.loadClass expects dots instead of slashes.
     std::string name(c_name);
-    std::replace(name.begin(), name.end(), '/', '.');
+    std::ranges::replace(name, '/', '.');
     auto j_name = jni_zero::ToJniType<std::string>(env, name);
-    const jclass clazz = static_cast<jclass>(env->CallObjectMethod(
+    auto* const clazz = static_cast<jclass>(env->CallObjectMethod(
         class_loader_.obj(), load_class_method_, j_name.obj()));
     AVE_CHECK(!env->ExceptionCheck()) << "Failed to find class: " << c_name;
     return jni_zero::ScopedJavaLocalRef<jclass>::Adopt(env, clazz);
@@ -56,7 +56,7 @@ class ClassLoader {
   jmethodID load_class_method_;
 };
 
-static ClassLoader* g_class_loader = nullptr;
+ClassLoader* g_class_loader = nullptr;
 
 jclass ResolveClass(JNIEnv* env, const char* class_name) {
   AVE_CHECK(g_class_loader);
@@ -78,7 +78,7 @@ jni_zero::ScopedJavaLocalRef<jclass> GetClass(JNIEnv* env, const char* c_name) {
   }
   // Fallback: convert dots to slashes for JNI's FindClass.
   std::string name(c_name);
-  std::replace(name.begin(), name.end(), '.', '/');
+  std::ranges::replace(name, '.', '/');
   return jni_zero::ScopedJavaLocalRef<jclass>::Adopt(
       env, env->FindClass(name.c_str()));
 }

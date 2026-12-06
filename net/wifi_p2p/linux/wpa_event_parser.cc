@@ -181,7 +181,7 @@ WpaParsedEvent ParseWpaEvent(const std::string& raw_message) {
 
   // Strip optional `IFNAME=<iface> ` prefix emitted on global control sockets.
   constexpr std::string_view kIfnamePrefix = "IFNAME=";
-  if (sv.substr(0, kIfnamePrefix.size()) == kIfnamePrefix) {
+  if (sv.starts_with(kIfnamePrefix)) {
     sv.remove_prefix(kIfnamePrefix.size());
     size_t sp = sv.find(' ');
     if (sp == std::string_view::npos) {
@@ -194,7 +194,7 @@ WpaParsedEvent ParseWpaEvent(const std::string& raw_message) {
   // Strip optional `<priority>` prefix such as `<3>`.
   if (!sv.empty() && sv.front() == '<') {
     size_t close = sv.find('>');
-    if (close != std::string_view::npos && close <= 4) {
+    if (close <= 4) {
       std::string sev_str(sv.substr(1, close - 1));
       ev.severity = ParseIntAuto(sev_str, -1);
       sv = Trim(sv.substr(close + 1));
@@ -368,7 +368,7 @@ bool ParseWpaPeerResponse(const std::string& response, WpaPeerDetail* out) {
   *out = WpaPeerDetail{};
   std::string trimmed(Trim(response));
   if (trimmed.empty() || trimmed == "FAIL" ||
-      trimmed.rfind("UNKNOWN COMMAND", 0) == 0) {
+      trimmed.starts_with("UNKNOWN COMMAND")) {
     return false;
   }
 

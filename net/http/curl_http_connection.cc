@@ -23,7 +23,7 @@ constexpr off64_t kBlockSize = 256 * 1024;
 constexpr std::string_view kContentRange = "Content-Range:";
 
 struct Transfer {
-  off64_t offset;
+  off64_t offset = 0;
   std::vector<char>& data;
   int status = 0;
   off64_t start = -1;
@@ -150,7 +150,7 @@ bool CurlHttpConnection::FetchBlock(off64_t offset) {
   curl_slist_free_all(headers);
 
   if (result != CURLE_OK &&
-      !(result == CURLE_WRITE_ERROR && transfer.limit_reached)) {
+      (result != CURLE_WRITE_ERROR || !transfer.limit_reached)) {
     return false;
   }
 
@@ -218,7 +218,7 @@ ssize_t CurlHttpConnection::ReadAt(off64_t offset, void* data, size_t size) {
     return 0;
   }
   const auto& bytes = block.data;
-  const size_t index = static_cast<size_t>(offset - block.offset);
+  const auto index = static_cast<size_t>(offset - block.offset);
   const size_t count = std::min(size, bytes.size() - index);
   memcpy(data, bytes.data() + index, count);
   return static_cast<ssize_t>(count);
@@ -280,7 +280,7 @@ size_t CurlHttpConnection::WriteCallback(char* ptr,
   }
   const off64_t skipped = std::min(transfer.skip, static_cast<off64_t>(length));
   transfer.skip -= skipped;
-  const size_t skip = static_cast<size_t>(skipped);
+  const auto skip = static_cast<size_t>(skipped);
   const size_t available = length - skip;
   const size_t room = kBlockSize - transfer.data.size();
   if (transfer.status == 206 && available > room) {

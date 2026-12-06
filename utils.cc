@@ -7,26 +7,27 @@
 
 #include "utils.h"
 
-#include <string>
-
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
+
+#include <array>
 #include <cstdio>
+#include <string>
 
 namespace ave {
 namespace base {
 
 std::string nameForFd(int fd) {
-  const size_t SIZE = 256;
-  char buffer[SIZE];
+  constexpr size_t kSize = 256;
+  std::array<char, kSize> buffer{};
   std::string result;
-  snprintf(buffer, SIZE, "/proc/%d/fd/%d", getpid(), fd);
-  struct stat s {};
-  if (lstat(buffer, &s) == 0) {
+  snprintf(buffer.data(), buffer.size(), "/proc/%d/fd/%d", getpid(), fd);
+  struct stat s{};
+  if (lstat(buffer.data(), &s) == 0) {
     if ((s.st_mode & S_IFMT) == S_IFLNK) {
-      char linkto[256];
-      int len = readlink(buffer, linkto, sizeof(linkto));
+      std::array<char, kSize> linkto{};
+      const ssize_t len = readlink(buffer.data(), linkto.data(), linkto.size());
       if (len > 0) {
         if (len > 255) {
           linkto[252] = '.';
@@ -34,17 +35,17 @@ std::string nameForFd(int fd) {
           linkto[254] = '.';
           linkto[255] = 0;
         } else {
-          linkto[len] = 0;
+          linkto[static_cast<size_t>(len)] = 0;
         }
-        result.append(linkto);
+        result.append(linkto.data());
       }
     } else {
       result.append("unexpected type for ");
-      result.append(buffer);
+      result.append(buffer.data());
     }
   } else {
     result.append("couldn't open ");
-    result.append(buffer);
+    result.append(buffer.data());
   }
   return result;
 }

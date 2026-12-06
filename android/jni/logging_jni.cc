@@ -16,7 +16,7 @@
 namespace ave {
 namespace jni {
 
-static void JNI_Logging_EnableLogToDebugOutput(JNIEnv* env,
+static void JNI_Logging_EnableLogToDebugOutput(JNIEnv* /*env*/,
                                                jint nativeSeverity) {
   if (nativeSeverity >= 0 &&
       nativeSeverity <= static_cast<int>(ave::base::LS_NONE)) {
@@ -25,15 +25,15 @@ static void JNI_Logging_EnableLogToDebugOutput(JNIEnv* env,
   }
 }
 
-static void JNI_Logging_EnableLogThreads(JNIEnv* env) {
+static void JNI_Logging_EnableLogThreads(JNIEnv* /*env*/) {
   ave::base::LogMessage::LogThreads(true);
 }
 
-static void JNI_Logging_EnableLogTimeStamps(JNIEnv* env) {
+static void JNI_Logging_EnableLogTimeStamps(JNIEnv* /*env*/) {
   ave::base::LogMessage::LogTimestamps(true);
 }
 
-static void JNI_Logging_Log(JNIEnv* env,
+static void JNI_Logging_Log(JNIEnv* /*env*/,
                             jint severity,
                             std::string& tag,
                             std::string& message) {

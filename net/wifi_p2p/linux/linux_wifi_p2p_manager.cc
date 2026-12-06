@@ -102,10 +102,10 @@ class LinuxWifiP2pManager::EventDispatcher final : public Dispatcher {
 };
 
 LinuxWifiP2pManager::LinuxWifiP2pManager(
-    const WifiP2pConfig& config,
+    WifiP2pConfig config,
     std::unique_ptr<WpaCtrlChannelFactory> channel_factory,
     std::unique_ptr<IpConfigurator> ip_configurator)
-    : config_(config),
+    : config_(std::move(config)),
       channel_factory_(channel_factory ? std::move(channel_factory)
                                        : CreateDefaultWpaCtrlChannelFactory()),
       ip_configurator_(ip_configurator ? std::move(ip_configurator)
@@ -122,7 +122,7 @@ LinuxWifiP2pManager::~LinuxWifiP2pManager() {
 
 status_t LinuxWifiP2pManager::Initialize() {
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ != WifiP2pState::kUninitialized) {
       return ALREADY_EXISTS;
     }
@@ -132,7 +132,7 @@ status_t LinuxWifiP2pManager::Initialize() {
   }
 
   {
-    std::lock_guard<std::mutex> cb_lock(callback_gate_->mutex);
+    std::scoped_lock cb_lock(callback_gate_->mutex);
     callback_gate_->active = true;
   }
   alive_token_ = std::make_shared<AliveToken>();
@@ -188,7 +188,7 @@ status_t LinuxWifiP2pManager::Initialize() {
   }
 
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     ++lifecycle_epoch_;
     ++connection_generation_;
     ResetConnectionContextLocked();
@@ -224,7 +224,7 @@ status_t LinuxWifiP2pManager::Initialize() {
 
 void LinuxWifiP2pManager::Shutdown() {
   {
-    std::lock_guard<std::mutex> cb_lock(callback_gate_->mutex);
+    std::scoped_lock cb_lock(callback_gate_->mutex);
     callback_gate_->active = false;
   }
 
@@ -236,7 +236,7 @@ void LinuxWifiP2pManager::Shutdown() {
   bool was_discovering = false;
   bool was_connecting = false;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized && !event_thread_ &&
         !cmd_runner_) {
       return;
@@ -315,7 +315,7 @@ void LinuxWifiP2pManager::Shutdown() {
 }
 
 void LinuxWifiP2pManager::SetObserver(WifiP2pObserver* observer) {
-  std::lock_guard<std::mutex> cb_lock(callback_gate_->mutex);
+  std::scoped_lock cb_lock(callback_gate_->mutex);
   callback_gate_->observer = observer;
 }
 
@@ -331,7 +331,7 @@ void LinuxWifiP2pManager::NotifyObserver(
     if (!token->alive.load()) {
       return;
     }
-    std::lock_guard<std::mutex> lock(gate->mutex);
+    std::scoped_lock lock(gate->mutex);
     if (!gate->active || !gate->observer) {
       return;
     }
@@ -360,7 +360,7 @@ status_t LinuxWifiP2pManager::SetDeviceName(const std::string& name) {
   uint64_t epoch = 0;
   WpaCtrlChannel* ch = nullptr;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized) {
       return NO_INIT;
     }
@@ -381,7 +381,7 @@ status_t LinuxWifiP2pManager::SetDeviceName(const std::string& name) {
       }
       WifiP2pLocalDevice snapshot;
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         if (lifecycle_epoch_ != epoch ||
             state_ == WifiP2pState::kUninitialized) {
           return;
@@ -415,7 +415,7 @@ status_t LinuxWifiP2pManager::SetWfdSubelements(
   WpaCtrlChannel* ch = nullptr;
   std::set<uint8_t> prev_ids;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized) {
       return NO_INIT;
     }
@@ -469,7 +469,7 @@ status_t LinuxWifiP2pManager::SetWfdSubelements(
       }
       WifiP2pLocalDevice snapshot;
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         if (lifecycle_epoch_ != epoch ||
             state_ == WifiP2pState::kUninitialized) {
           return;
@@ -495,7 +495,7 @@ status_t LinuxWifiP2pManager::SetWfdSubelements(
 }
 
 std::vector<uint8_t> LinuxWifiP2pManager::GetWfdSubelements() const {
-  std::lock_guard<std::mutex> lock(state_mutex_);
+  std::scoped_lock lock(state_mutex_);
   return local_device_.wfd_subelements;
 }
 
@@ -503,7 +503,7 @@ status_t LinuxWifiP2pManager::StartDiscovery() {
   uint64_t epoch = 0;
   WpaCtrlChannel* ch = nullptr;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized) {
       return NO_INIT;
     }
@@ -523,7 +523,7 @@ status_t LinuxWifiP2pManager::StartDiscovery() {
         return;
       }
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         if (lifecycle_epoch_ != epoch ||
             state_ == WifiP2pState::kUninitialized) {
           return;
@@ -548,7 +548,7 @@ status_t LinuxWifiP2pManager::StopDiscovery() {
   uint64_t epoch = 0;
   WpaCtrlChannel* ch = nullptr;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized) {
       return NO_INIT;
     }
@@ -568,7 +568,7 @@ status_t LinuxWifiP2pManager::StopDiscovery() {
         return;
       }
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         if (lifecycle_epoch_ != epoch ||
             state_ == WifiP2pState::kUninitialized) {
           return;
@@ -593,7 +593,7 @@ status_t LinuxWifiP2pManager::StartListen() {
   uint64_t epoch = 0;
   WpaCtrlChannel* ch = nullptr;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized) {
       return NO_INIT;
     }
@@ -613,7 +613,7 @@ status_t LinuxWifiP2pManager::StartListen() {
         return;
       }
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         if (lifecycle_epoch_ != epoch ||
             state_ == WifiP2pState::kUninitialized) {
           return;
@@ -638,7 +638,7 @@ status_t LinuxWifiP2pManager::StopListen() {
   uint64_t epoch = 0;
   WpaCtrlChannel* ch = nullptr;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized) {
       return NO_INIT;
     }
@@ -658,7 +658,7 @@ status_t LinuxWifiP2pManager::StopListen() {
         return;
       }
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         if (lifecycle_epoch_ != epoch ||
             state_ == WifiP2pState::kUninitialized) {
           return;
@@ -698,7 +698,7 @@ status_t LinuxWifiP2pManager::Connect(const WifiP2pConnectConfig& config) {
   uint64_t gen = 0;
   WpaCtrlChannel* ch = nullptr;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized) {
       return NO_INIT;
     }
@@ -743,7 +743,7 @@ status_t LinuxWifiP2pManager::Connect(const WifiP2pConnectConfig& config) {
           return;
         }
         {
-          std::lock_guard<std::mutex> lock(state_mutex_);
+          std::scoped_lock lock(state_mutex_);
           if (lifecycle_epoch_ != epoch || connection_generation_ != gen ||
               state_ != WifiP2pState::kConnecting) {
             return;
@@ -779,7 +779,7 @@ status_t LinuxWifiP2pManager::AcceptConnection(const std::string& peer_address,
   WpaCtrlChannel* ch = nullptr;
 
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized) {
       return NO_INIT;
     }
@@ -849,7 +849,7 @@ status_t LinuxWifiP2pManager::AcceptConnection(const std::string& peer_address,
           return;
         }
         {
-          std::lock_guard<std::mutex> lock(state_mutex_);
+          std::scoped_lock lock(state_mutex_);
           if (lifecycle_epoch_ != epoch || connection_generation_ != gen ||
               state_ != WifiP2pState::kConnecting) {
             return;
@@ -872,7 +872,7 @@ status_t LinuxWifiP2pManager::CancelConnect() {
   uint64_t gen = 0;
   WpaCtrlChannel* ch = nullptr;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized) {
       return NO_INIT;
     }
@@ -897,7 +897,7 @@ status_t LinuxWifiP2pManager::CancelConnect() {
         return;
       }
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         if (lifecycle_epoch_ != epoch || connection_generation_ != gen) {
           return;
         }
@@ -916,7 +916,7 @@ status_t LinuxWifiP2pManager::Disconnect() {
   std::string group_ifname;
   WpaCtrlChannel* ch = nullptr;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized) {
       return NO_INIT;
     }
@@ -959,7 +959,7 @@ status_t LinuxWifiP2pManager::Disconnect() {
       }
       bool should_notify = false;
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         if (lifecycle_epoch_ != epoch) {
           return;
         }
@@ -980,7 +980,7 @@ status_t LinuxWifiP2pManager::Disconnect() {
 }
 
 std::vector<WifiP2pPeer> LinuxWifiP2pManager::GetPeers() const {
-  std::lock_guard<std::mutex> lock(state_mutex_);
+  std::scoped_lock lock(state_mutex_);
   std::vector<WifiP2pPeer> result;
   result.reserve(peers_.size());
   for (const auto& [addr, peer] : peers_) {
@@ -990,33 +990,33 @@ std::vector<WifiP2pPeer> LinuxWifiP2pManager::GetPeers() const {
 }
 
 WifiP2pLocalDevice LinuxWifiP2pManager::GetLocalDevice() const {
-  std::lock_guard<std::mutex> lock(state_mutex_);
+  std::scoped_lock lock(state_mutex_);
   return local_device_;
 }
 
 WifiP2pState LinuxWifiP2pManager::GetState() const {
-  std::lock_guard<std::mutex> lock(state_mutex_);
+  std::scoped_lock lock(state_mutex_);
   return state_;
 }
 
 bool LinuxWifiP2pManager::IsDiscovering() const {
-  std::lock_guard<std::mutex> lock(state_mutex_);
+  std::scoped_lock lock(state_mutex_);
   return discovering_;
 }
 
 bool LinuxWifiP2pManager::IsListening() const {
-  std::lock_guard<std::mutex> lock(state_mutex_);
+  std::scoped_lock lock(state_mutex_);
   return listening_;
 }
 
 std::optional<WifiP2pGroup> LinuxWifiP2pManager::GetCurrentGroup() const {
-  std::lock_guard<std::mutex> lock(state_mutex_);
+  std::scoped_lock lock(state_mutex_);
   return current_group_;
 }
 
 std::optional<WifiP2pConnection> LinuxWifiP2pManager::GetCurrentConnection()
     const {
-  std::lock_guard<std::mutex> lock(state_mutex_);
+  std::scoped_lock lock(state_mutex_);
   return current_connection_;
 }
 
@@ -1066,7 +1066,7 @@ void LinuxWifiP2pManager::HandleChannelBrokenOnLoop() {
 
   bool was_active = false;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized) {
       return;
     }
@@ -1132,7 +1132,7 @@ void LinuxWifiP2pManager::RefreshPeerDetailsAsync(
     uint64_t epoch) {
   WpaCtrlChannel* ch = nullptr;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (lifecycle_epoch_ != epoch || !main_channel_) {
       return;
     }
@@ -1158,7 +1158,7 @@ void LinuxWifiP2pManager::RefreshPeerDetailsAsync(
       std::vector<WifiP2pPeer> snapshot;
       bool updated = false;
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         if (lifecycle_epoch_ != epoch) {
           return;
         }
@@ -1210,7 +1210,7 @@ void LinuxWifiP2pManager::ProcessParsedEventOnLoop(const WpaParsedEvent& ev) {
       std::vector<WifiP2pPeer> snapshot;
       uint64_t epoch = 0;
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         if (state_ == WifiP2pState::kUninitialized) {
           return;
         }
@@ -1247,7 +1247,7 @@ void LinuxWifiP2pManager::ProcessParsedEventOnLoop(const WpaParsedEvent& ev) {
       std::vector<WifiP2pPeer> snapshot;
       bool erased = false;
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         if (state_ == WifiP2pState::kUninitialized) {
           return;
         }
@@ -1270,7 +1270,7 @@ void LinuxWifiP2pManager::ProcessParsedEventOnLoop(const WpaParsedEvent& ev) {
     case WpaEventType::kFindStopped: {
       bool was_discovering = false;
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         was_discovering = discovering_;
         discovering_ = false;
       }
@@ -1293,7 +1293,7 @@ void LinuxWifiP2pManager::ProcessParsedEventOnLoop(const WpaParsedEvent& ev) {
       std::string fallback_active_cmd;
       WpaCtrlChannel* fallback_ch = nullptr;
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         // If we pre-authorized on Provision Discovery and the peer still
         // triggers a deferred GO-NEG-REQUEST, complete it actively once.
         if (state_ == WifiP2pState::kConnecting && connecting_via_auth_ &&
@@ -1365,7 +1365,7 @@ void LinuxWifiP2pManager::ProcessParsedEventOnLoop(const WpaParsedEvent& ev) {
     }
 
     case WpaEventType::kGoNegSuccess: {
-      std::lock_guard<std::mutex> lock(state_mutex_);
+      std::scoped_lock lock(state_mutex_);
       if (state_ == WifiP2pState::kConnecting ||
           state_ == WifiP2pState::kIdle) {
         if (!ev.peer_address.empty()) {
@@ -1383,7 +1383,7 @@ void LinuxWifiP2pManager::ProcessParsedEventOnLoop(const WpaParsedEvent& ev) {
     case WpaEventType::kGroupFormationFailure: {
       bool failed_connecting = false;
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         if (state_ == WifiP2pState::kConnecting) {
           ++connection_generation_;
           ResetConnectionContextLocked();
@@ -1403,7 +1403,7 @@ void LinuxWifiP2pManager::ProcessParsedEventOnLoop(const WpaParsedEvent& ev) {
       uint64_t gen = 0;
       uint64_t epoch = 0;
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         if (state_ == WifiP2pState::kUninitialized ||
             state_ == WifiP2pState::kDisconnecting) {
           return;
@@ -1456,7 +1456,7 @@ void LinuxWifiP2pManager::ProcessParsedEventOnLoop(const WpaParsedEvent& ev) {
             return;
           }
           {
-            std::lock_guard<std::mutex> lock(state_mutex_);
+            std::scoped_lock lock(state_mutex_);
             if (lifecycle_epoch_ != epoch || connection_generation_ != gen ||
                 state_ != WifiP2pState::kGroupFormed) {
               return;
@@ -1477,7 +1477,7 @@ void LinuxWifiP2pManager::ProcessParsedEventOnLoop(const WpaParsedEvent& ev) {
       uint64_t gen = 0;
       bool poll_now = false;
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         if (state_ != WifiP2pState::kGroupFormed &&
             state_ != WifiP2pState::kConnected) {
           return;
@@ -1511,7 +1511,7 @@ void LinuxWifiP2pManager::ProcessParsedEventOnLoop(const WpaParsedEvent& ev) {
     case WpaEventType::kApStaDisconnected: {
       bool should_disconnect = false;
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         if (!ev.sta_interface_address.empty()) {
           connected_sta_macs_.erase(ev.sta_interface_address);
         }
@@ -1536,7 +1536,7 @@ void LinuxWifiP2pManager::ProcessParsedEventOnLoop(const WpaParsedEvent& ev) {
       DetachGroupMonitorOnLoop();
       bool should_notify = false;
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         if (state_ == WifiP2pState::kUninitialized) {
           return;
         }
@@ -1587,7 +1587,7 @@ void LinuxWifiP2pManager::StartConnectTimerOnLoop(uint64_t gen) {
         }
         WpaCtrlChannel* ch = nullptr;
         {
-          std::lock_guard<std::mutex> lock(state_mutex_);
+          std::scoped_lock lock(state_mutex_);
           if (connection_generation_ != gen ||
               state_ != WifiP2pState::kConnecting) {
             return;
@@ -1621,7 +1621,7 @@ void LinuxWifiP2pManager::StartIpConfigPollingOnLoop(uint64_t gen) {
         }
         bool timed_out = false;
         {
-          std::lock_guard<std::mutex> lock(state_mutex_);
+          std::scoped_lock lock(state_mutex_);
           if (connection_generation_ == gen &&
               state_ == WifiP2pState::kGroupFormed) {
             timed_out = true;
@@ -1647,7 +1647,7 @@ void LinuxWifiP2pManager::ScheduleNextIpPollOnLoop(uint64_t gen) {
   uint64_t epoch = 0;
 
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (connection_generation_ != gen || state_ != WifiP2pState::kGroupFormed ||
         !current_group_) {
       return;
@@ -1703,7 +1703,7 @@ void LinuxWifiP2pManager::ScheduleNextIpPollOnLoop(uint64_t gen) {
         WifiP2pConnection conn;
         bool emit_ready = false;
         {
-          std::lock_guard<std::mutex> lock(state_mutex_);
+          std::scoped_lock lock(state_mutex_);
           if (lifecycle_epoch_ != epoch || connection_generation_ != gen ||
               state_ != WifiP2pState::kGroupFormed || !current_group_) {
             return;
@@ -1732,7 +1732,7 @@ void LinuxWifiP2pManager::ScheduleNextIpPollOnLoop(uint64_t gen) {
       } else {
         bool active_group = false;
         {
-          std::lock_guard<std::mutex> lock(state_mutex_);
+          std::scoped_lock lock(state_mutex_);
           active_group =
               (lifecycle_epoch_ == epoch && connection_generation_ == gen &&
                state_ == WifiP2pState::kGroupFormed);

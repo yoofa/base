@@ -13,6 +13,7 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
+#include <array>
 #include <cstdio>
 #include <string>
 
@@ -84,17 +85,18 @@ jint InitGlobalJniVariables(JavaVM* jvm) {
 }
 
 static std::string GetThreadId() {
-  char buf[21];
-  snprintf(buf, sizeof(buf), "%ld", static_cast<long>(syscall(__NR_gettid)));
-  return std::string(buf);
+  std::array<char, 21> buf{};
+  snprintf(buf.data(), buf.size(), "%ld",
+           static_cast<long>(syscall(__NR_gettid)));
+  return {buf.data()};
 }
 
 static std::string GetThreadName() {
-  char name[17] = {0};
-  if (prctl(PR_GET_NAME, name) != 0) {
-    return std::string("<noname>");
+  std::array<char, 17> name{};
+  if (prctl(PR_GET_NAME, name.data()) != 0) {
+    return "<noname>";
   }
-  return std::string(name);
+  return {name.data()};
 }
 
 JNIEnv* AttachCurrentThreadIfNeeded() {

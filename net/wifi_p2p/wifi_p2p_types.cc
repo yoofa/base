@@ -67,7 +67,7 @@ bool NormalizeMacAddress(const std::string& input, std::string* normalized) {
       }
       out.push_back(':');
     } else {
-      unsigned char ch = static_cast<unsigned char>(input[i]);
+      auto ch = static_cast<unsigned char>(input[i]);
       if (!std::isxdigit(ch)) {
         return false;
       }

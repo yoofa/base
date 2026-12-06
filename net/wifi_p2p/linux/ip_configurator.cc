@@ -15,19 +15,21 @@
 #include <linux/netlink.h>
 #include <linux/rtnetlink.h>
 #include <net/if.h>
-#include <signal.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <array>
 #include <atomic>
 #include <cerrno>
+#include <csignal>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include <utility>
 #include <vector>
 
 #include "base/logging.h"
@@ -45,7 +47,7 @@ namespace {
 std::atomic<uint64_t> g_runtime_counter{0};
 
 std::string FindExecutable(const std::vector<std::string>& names) {
-  static const char* const kSearchDirs[] = {
+  static constexpr std::array<const char*, 6> kSearchDirs = {
       "/usr/sbin", "/sbin",           "/usr/bin",
       "/bin",      "/usr/local/sbin", "/usr/local/bin",
   };
@@ -70,9 +72,9 @@ std::string PrefixLenToNetmask(int prefix_len) {
   uint32_t mask = (~0U) << (32 - prefix_len);
   struct in_addr addr{};
   addr.s_addr = htonl(mask);
-  char buf[INET_ADDRSTRLEN] = {};
-  inet_ntop(AF_INET, &addr, buf, sizeof(buf));
-  return std::string(buf);
+  std::array<char, INET_ADDRSTRLEN> buf{};
+  inet_ntop(AF_INET, &addr, buf.data(), buf.size());
+  return {buf.data()};
 }
 
 int NetmaskToPrefixLen(const std::string& mask_str) {
@@ -98,16 +100,16 @@ bool IsValidIpv4(const std::string& str, struct in_addr* out = nullptr) {
 }
 
 std::string FormatMacBytes(const uint8_t* mac) {
-  char buf[18] = {};
-  std::snprintf(buf, sizeof(buf), "%02x:%02x:%02x:%02x:%02x:%02x", mac[0],
+  std::array<char, 18> buf{};
+  std::snprintf(buf.data(), buf.size(), "%02x:%02x:%02x:%02x:%02x:%02x", mac[0],
                 mac[1], mac[2], mac[3], mac[4], mac[5]);
-  return std::string(buf);
+  return {buf.data()};
 }
 
 unique_fd OpenRtNetlinkSocket() {
   int fd = socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE);
   if (fd < 0) {
-    return unique_fd();
+    return {};
   }
   struct timeval tv{};
   tv.tv_sec = 2;
@@ -116,7 +118,7 @@ unique_fd OpenRtNetlinkSocket() {
   local.nl_family = AF_NETLINK;
   if (bind(fd, reinterpret_cast<struct sockaddr*>(&local), sizeof(local)) < 0) {
     close(fd);
-    return unique_fd();
+    return {};
   }
   return unique_fd(fd);
 }
@@ -225,7 +227,7 @@ status_t NetlinkModifyIpv4Address(int ifindex,
   struct {
     struct nlmsghdr nlh;
     struct ifaddrmsg ifa;
-    char attrbuf[128];
+    std::array<char, 128> attrbuf;
   } req{};
 
   req.nlh.nlmsg_len = NLMSG_LENGTH(sizeof(struct ifaddrmsg));
@@ -345,7 +347,7 @@ bool NetlinkQueryIpv4Address(int ifindex, std::string* out_ip) {
       }
       if (h->nlmsg_type == RTM_NEWADDR) {
         auto* ifa = reinterpret_cast<struct ifaddrmsg*>(NLMSG_DATA(h));
-        if (static_cast<int>(ifa->ifa_index) != ifindex ||
+        if (std::cmp_not_equal(ifa->ifa_index, ifindex) ||
             ifa->ifa_scope != RT_SCOPE_UNIVERSE) {
           continue;
         }
@@ -354,10 +356,10 @@ bool NetlinkQueryIpv4Address(int ifindex, std::string* out_ip) {
              rta = RTA_NEXT(rta, attr_len)) {
           if ((rta->rta_type == IFA_LOCAL || rta->rta_type == IFA_ADDRESS) &&
               RTA_PAYLOAD(rta) == sizeof(struct in_addr)) {
-            char ip_buf[INET_ADDRSTRLEN] = {};
-            inet_ntop(AF_INET, RTA_DATA(rta), ip_buf, sizeof(ip_buf));
-            if (IsValidIpv4(ip_buf)) {
-              *out_ip = ip_buf;
+            std::array<char, INET_ADDRSTRLEN> ip_buf{};
+            inet_ntop(AF_INET, RTA_DATA(rta), ip_buf.data(), ip_buf.size());
+            if (IsValidIpv4(ip_buf.data())) {
+              *out_ip = ip_buf.data();
               return true;
             }
           }
@@ -428,9 +430,9 @@ bool NetlinkQueryNeighborIp(int ifindex,
            RTA_OK(rta, attr_len); rta = RTA_NEXT(rta, attr_len)) {
         if (rta->rta_type == NDA_DST &&
             RTA_PAYLOAD(rta) == sizeof(struct in_addr)) {
-          char ip_buf[INET_ADDRSTRLEN] = {};
-          inet_ntop(AF_INET, RTA_DATA(rta), ip_buf, sizeof(ip_buf));
-          dst_ip = ip_buf;
+          std::array<char, INET_ADDRSTRLEN> ip_buf{};
+          inet_ntop(AF_INET, RTA_DATA(rta), ip_buf.data(), ip_buf.size());
+          dst_ip = ip_buf.data();
         } else if (rta->rta_type == NDA_LLADDR && RTA_PAYLOAD(rta) == 6) {
           ll_mac =
               FormatMacBytes(reinterpret_cast<const uint8_t*>(RTA_DATA(rta)));
@@ -484,10 +486,11 @@ pid_t SpawnProcess(const std::vector<std::string>& args) {
       close(fd);
     }
 
+    std::vector<std::string> mutable_args = args;
     std::vector<char*> argv;
-    argv.reserve(args.size() + 1);
-    for (const auto& s : args) {
-      argv.push_back(const_cast<char*>(s.c_str()));
+    argv.reserve(mutable_args.size() + 1);
+    for (auto& s : mutable_args) {
+      argv.push_back(s.data());
     }
     argv.push_back(nullptr);
     execvp(argv[0], argv.data());
@@ -599,7 +602,7 @@ void LinuxIpConfigurator::RemoveRuntimeDirLocked() {
   if (runtime_dir_.empty()) {
     return;
   }
-  const char* const kKnownFiles[] = {
+  static constexpr std::array<const char*, 6> kKnownFiles = {
       "dnsmasq.leases",    "dnsmasq.pid",           "dhcp_hook.sh",
       "client_lease.info", "client_lease.info.tmp", "dhclient.leases",
   };
@@ -620,7 +623,7 @@ status_t LinuxIpConfigurator::StartGroupOwner(const GoIpConfig& config) {
   }
 
   Cleanup();
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::scoped_lock lock(mutex_);
 
   std::string dnsmasq_bin = FindExecutable({"dnsmasq"});
   if (dnsmasq_bin.empty()) {
@@ -708,7 +711,7 @@ status_t LinuxIpConfigurator::PollGroupOwnerAddresses(
     bool allow_single_client_fallback,
     std::string* local_ip,
     std::string* peer_ip) {
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::scoped_lock lock(mutex_);
   if (!is_go_ || active_ifname_.empty()) {
     return NO_INIT;
   }
@@ -789,7 +792,7 @@ status_t LinuxIpConfigurator::StartGroupClient(
   }
 
   Cleanup();
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::scoped_lock lock(mutex_);
 
   unsigned int ifindex = if_nametoindex(interface_name.c_str());
   if (ifindex == 0) {
@@ -870,7 +873,7 @@ status_t LinuxIpConfigurator::PollGroupClientAddresses(
     const std::set<std::string>& candidate_go_macs,
     std::string* local_ip,
     std::string* peer_ip) {
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::scoped_lock lock(mutex_);
   if (is_go_ || active_ifname_.empty()) {
     return NO_INIT;
   }
@@ -957,7 +960,7 @@ status_t LinuxIpConfigurator::PollGroupClientAddresses(
 }
 
 void LinuxIpConfigurator::Cleanup() {
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::scoped_lock lock(mutex_);
   StopChildProcessLocked();
 
   if (address_added_ && !active_ifname_.empty() &&

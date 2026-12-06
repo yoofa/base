@@ -38,8 +38,9 @@ status_t MapWifiP2pFailureReason(int reason) {
 
 }  // namespace
 
-AndroidWifiP2pManager::AndroidWifiP2pManager(const WifiP2pConfig& config)
-    : config_(config), callback_gate_(std::make_shared<CallbackGate>()) {}
+AndroidWifiP2pManager::AndroidWifiP2pManager(WifiP2pConfig config)
+    : config_(std::move(config)),
+      callback_gate_(std::make_shared<CallbackGate>()) {}
 
 AndroidWifiP2pManager::~AndroidWifiP2pManager() {
   Shutdown();
@@ -47,7 +48,7 @@ AndroidWifiP2pManager::~AndroidWifiP2pManager() {
 
 status_t AndroidWifiP2pManager::Initialize() {
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ != WifiP2pState::kUninitialized) {
       return ALREADY_EXISTS;
     }
@@ -66,7 +67,7 @@ status_t AndroidWifiP2pManager::Initialize() {
   }
 
   {
-    std::lock_guard<std::mutex> cb_lock(callback_gate_->mutex);
+    std::scoped_lock cb_lock(callback_gate_->mutex);
     callback_gate_->active = true;
   }
   alive_token_ = std::make_shared<AliveToken>();
@@ -80,7 +81,7 @@ status_t AndroidWifiP2pManager::Initialize() {
   }
 
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     j_bridge_.Reset(env, bridge_local);
     can_resolve_go_client_ip_ =
         JniWifiP2pBridgeCanResolveGoClientIp(env, j_bridge_);
@@ -108,7 +109,7 @@ status_t AndroidWifiP2pManager::Initialize() {
 
 void AndroidWifiP2pManager::Shutdown() {
   {
-    std::lock_guard<std::mutex> cb_lock(callback_gate_->mutex);
+    std::scoped_lock cb_lock(callback_gate_->mutex);
     callback_gate_->active = false;
   }
   if (alive_token_) {
@@ -117,7 +118,7 @@ void AndroidWifiP2pManager::Shutdown() {
 
   jni_zero::ScopedJavaGlobalRef<jobject> bridge_to_stop;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized && !j_bridge_.obj() &&
         !event_thread_) {
       return;
@@ -154,7 +155,7 @@ void AndroidWifiP2pManager::Shutdown() {
 }
 
 void AndroidWifiP2pManager::SetObserver(WifiP2pObserver* observer) {
-  std::lock_guard<std::mutex> cb_lock(callback_gate_->mutex);
+  std::scoped_lock cb_lock(callback_gate_->mutex);
   callback_gate_->observer = observer;
 }
 
@@ -162,7 +163,7 @@ void AndroidWifiP2pManager::PostToEventThread(std::function<void()> task) {
   auto token = alive_token_;
   SocketThread* loop = nullptr;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized || !event_thread_) {
       return;
     }
@@ -187,7 +188,7 @@ void AndroidWifiP2pManager::NotifyObserver(
     if (!token->alive.load()) {
       return;
     }
-    std::lock_guard<std::mutex> lock(gate->mutex);
+    std::scoped_lock lock(gate->mutex);
     if (!gate->active || !gate->observer) {
       return;
     }
@@ -207,7 +208,7 @@ status_t AndroidWifiP2pManager::SetDeviceName(const std::string& name) {
   }
   jni_zero::ScopedJavaGlobalRef<jobject> bridge;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized || !j_bridge_.obj()) {
       return NO_INIT;
     }
@@ -228,7 +229,7 @@ status_t AndroidWifiP2pManager::SetWfdSubelements(
 
   jni_zero::ScopedJavaGlobalRef<jobject> bridge;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized || !j_bridge_.obj()) {
       return NO_INIT;
     }
@@ -241,14 +242,14 @@ status_t AndroidWifiP2pManager::SetWfdSubelements(
 }
 
 std::vector<uint8_t> AndroidWifiP2pManager::GetWfdSubelements() const {
-  std::lock_guard<std::mutex> lock(state_mutex_);
+  std::scoped_lock lock(state_mutex_);
   return local_device_.wfd_subelements;
 }
 
 status_t AndroidWifiP2pManager::StartDiscovery() {
   jni_zero::ScopedJavaGlobalRef<jobject> bridge;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized || !j_bridge_.obj()) {
       return NO_INIT;
     }
@@ -261,7 +262,7 @@ status_t AndroidWifiP2pManager::StartDiscovery() {
 status_t AndroidWifiP2pManager::StopDiscovery() {
   jni_zero::ScopedJavaGlobalRef<jobject> bridge;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized || !j_bridge_.obj()) {
       return NO_INIT;
     }
@@ -274,7 +275,7 @@ status_t AndroidWifiP2pManager::StopDiscovery() {
 status_t AndroidWifiP2pManager::StartListen() {
   jni_zero::ScopedJavaGlobalRef<jobject> bridge;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized || !j_bridge_.obj()) {
       return NO_INIT;
     }
@@ -287,7 +288,7 @@ status_t AndroidWifiP2pManager::StartListen() {
 status_t AndroidWifiP2pManager::StopListen() {
   jni_zero::ScopedJavaGlobalRef<jobject> bridge;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized || !j_bridge_.obj()) {
       return NO_INIT;
     }
@@ -312,7 +313,7 @@ status_t AndroidWifiP2pManager::Connect(const WifiP2pConnectConfig& config) {
   jni_zero::ScopedJavaGlobalRef<jobject> bridge;
   uint64_t gen = 0;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized || !j_bridge_.obj()) {
       return NO_INIT;
     }
@@ -331,7 +332,7 @@ status_t AndroidWifiP2pManager::Connect(const WifiP2pConnectConfig& config) {
                                         static_cast<int>(config.wps_method),
                                         config.pin, config.group_owner_intent);
   if (st != OK) {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (connection_generation_ == gen && state_ == WifiP2pState::kConnecting) {
       ++connection_generation_;
       ResetConnectionContextLocked();
@@ -351,7 +352,7 @@ status_t AndroidWifiP2pManager::AcceptConnection(
   if (!NormalizeMacAddress(peer_address, &norm_mac)) {
     return BAD_VALUE;
   }
-  std::lock_guard<std::mutex> lock(state_mutex_);
+  std::scoped_lock lock(state_mutex_);
   if (state_ == WifiP2pState::kUninitialized) {
     return NO_INIT;
   }
@@ -363,7 +364,7 @@ status_t AndroidWifiP2pManager::AcceptConnection(
 status_t AndroidWifiP2pManager::CancelConnect() {
   jni_zero::ScopedJavaGlobalRef<jobject> bridge;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized || !j_bridge_.obj()) {
       return NO_INIT;
     }
@@ -378,7 +379,7 @@ status_t AndroidWifiP2pManager::CancelConnect() {
   JNIEnv* env = ave::jni::AttachCurrentThreadIfNeeded();
   status_t st = JniWifiP2pBridgeCancelConnect(env, bridge);
   if (st != OK) {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kDisconnecting) {
       ResetConnectionContextLocked();
       state_ = WifiP2pState::kIdle;
@@ -391,7 +392,7 @@ status_t AndroidWifiP2pManager::Disconnect() {
   jni_zero::ScopedJavaGlobalRef<jobject> bridge;
   bool delegate_cancel = false;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
+    std::scoped_lock lock(state_mutex_);
     if (state_ == WifiP2pState::kUninitialized || !j_bridge_.obj()) {
       return NO_INIT;
     }
@@ -415,7 +416,7 @@ status_t AndroidWifiP2pManager::Disconnect() {
 }
 
 std::vector<WifiP2pPeer> AndroidWifiP2pManager::GetPeers() const {
-  std::lock_guard<std::mutex> lock(state_mutex_);
+  std::scoped_lock lock(state_mutex_);
   std::vector<WifiP2pPeer> out;
   out.reserve(peers_.size());
   for (const auto& [addr, peer] : peers_) {
@@ -425,33 +426,33 @@ std::vector<WifiP2pPeer> AndroidWifiP2pManager::GetPeers() const {
 }
 
 WifiP2pLocalDevice AndroidWifiP2pManager::GetLocalDevice() const {
-  std::lock_guard<std::mutex> lock(state_mutex_);
+  std::scoped_lock lock(state_mutex_);
   return local_device_;
 }
 
 WifiP2pState AndroidWifiP2pManager::GetState() const {
-  std::lock_guard<std::mutex> lock(state_mutex_);
+  std::scoped_lock lock(state_mutex_);
   return state_;
 }
 
 bool AndroidWifiP2pManager::IsDiscovering() const {
-  std::lock_guard<std::mutex> lock(state_mutex_);
+  std::scoped_lock lock(state_mutex_);
   return discovering_;
 }
 
 bool AndroidWifiP2pManager::IsListening() const {
-  std::lock_guard<std::mutex> lock(state_mutex_);
+  std::scoped_lock lock(state_mutex_);
   return listening_;
 }
 
 std::optional<WifiP2pGroup> AndroidWifiP2pManager::GetCurrentGroup() const {
-  std::lock_guard<std::mutex> lock(state_mutex_);
+  std::scoped_lock lock(state_mutex_);
   return current_group_;
 }
 
 std::optional<WifiP2pConnection> AndroidWifiP2pManager::GetCurrentConnection()
     const {
-  std::lock_guard<std::mutex> lock(state_mutex_);
+  std::scoped_lock lock(state_mutex_);
   return current_connection_;
 }
 
@@ -466,7 +467,7 @@ void AndroidWifiP2pManager::OnNativeP2pStateChanged(bool enabled) {
   PostToEventThread([this, enabled]() {
     bool lost_active = false;
     {
-      std::lock_guard<std::mutex> lock(state_mutex_);
+      std::scoped_lock lock(state_mutex_);
       p2p_enabled_ = enabled;
       if (!enabled) {
         discovering_ = false;
@@ -498,7 +499,7 @@ void AndroidWifiP2pManager::OnNativeLocalDeviceChanged(std::string name,
       [this, name = std::move(name), address = std::move(address)]() {
         WifiP2pLocalDevice snapshot;
         {
-          std::lock_guard<std::mutex> lock(state_mutex_);
+          std::scoped_lock lock(state_mutex_);
           if (state_ == WifiP2pState::kUninitialized) {
             return;
           }
@@ -525,7 +526,7 @@ void AndroidWifiP2pManager::OnNativePeersUpdated(
   PostToEventThread([this, peers = std::move(peers)]() {
     std::vector<WifiP2pPeer> snapshot;
     {
-      std::lock_guard<std::mutex> lock(state_mutex_);
+      std::scoped_lock lock(state_mutex_);
       if (state_ == WifiP2pState::kUninitialized) {
         return;
       }
@@ -573,7 +574,7 @@ void AndroidWifiP2pManager::OnNativeGroupAndConnectionUpdated(
     WifiP2pConnection conn_snapshot;
 
     {
-      std::lock_guard<std::mutex> lock(state_mutex_);
+      std::scoped_lock lock(state_mutex_);
       if (state_ == WifiP2pState::kUninitialized ||
           state_ == WifiP2pState::kDisconnecting) {
         return;
@@ -670,7 +671,7 @@ void AndroidWifiP2pManager::OnNativeGroupRemoved() {
   PostToEventThread([this]() {
     bool should_notify = false;
     {
-      std::lock_guard<std::mutex> lock(state_mutex_);
+      std::scoped_lock lock(state_mutex_);
       if (state_ == WifiP2pState::kGroupFormed ||
           state_ == WifiP2pState::kConnected ||
           state_ == WifiP2pState::kDisconnecting) {
@@ -690,7 +691,7 @@ void AndroidWifiP2pManager::OnNativeChannelDisconnected() {
   PostToEventThread([this]() {
     bool was_active = false;
     {
-      std::lock_guard<std::mutex> lock(state_mutex_);
+      std::scoped_lock lock(state_mutex_);
       if (state_ == WifiP2pState::kUninitialized) {
         return;
       }
@@ -714,28 +715,28 @@ void AndroidWifiP2pManager::OnNativeActionSucceeded(std::string operation) {
   PostToEventThread([this, operation = std::move(operation)]() {
     if (operation == "discoverPeers") {
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         discovering_ = true;
       }
       NotifyObserver(
           [](WifiP2pObserver* obs) { obs->OnDiscoveryStateChanged(true); });
     } else if (operation == "stopPeerDiscovery") {
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         discovering_ = false;
       }
       NotifyObserver(
           [](WifiP2pObserver* obs) { obs->OnDiscoveryStateChanged(false); });
     } else if (operation == "startListening") {
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         listening_ = true;
       }
       NotifyObserver(
           [](WifiP2pObserver* obs) { obs->OnListenStateChanged(true); });
     } else if (operation == "stopListening") {
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         listening_ = false;
       }
       NotifyObserver(
@@ -743,7 +744,7 @@ void AndroidWifiP2pManager::OnNativeActionSucceeded(std::string operation) {
     } else if (operation == "setDeviceName") {
       WifiP2pLocalDevice snapshot;
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         if (!pending_device_name_.empty()) {
           local_device_.device_name = pending_device_name_;
         }
@@ -755,7 +756,7 @@ void AndroidWifiP2pManager::OnNativeActionSucceeded(std::string operation) {
     } else if (operation == "setWfdInfo") {
       WifiP2pLocalDevice snapshot;
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         local_device_.wfd_subelements = pending_wfd_subelements_;
         snapshot = local_device_;
       }
@@ -765,7 +766,7 @@ void AndroidWifiP2pManager::OnNativeActionSucceeded(std::string operation) {
     } else if (operation == "cancelConnect" || operation == "removeGroup") {
       bool should_notify = false;
       {
-        std::lock_guard<std::mutex> lock(state_mutex_);
+        std::scoped_lock lock(state_mutex_);
         if (state_ == WifiP2pState::kDisconnecting) {
           ++connection_generation_;
           ResetConnectionContextLocked();
@@ -791,13 +792,10 @@ void AndroidWifiP2pManager::OnNativeActionFailed(std::string operation,
     }
     status_t err = MapWifiP2pFailureReason(reason_code);
     {
-      std::lock_guard<std::mutex> lock(state_mutex_);
-      if (operation == "connect" && state_ == WifiP2pState::kConnecting) {
-        ++connection_generation_;
-        ResetConnectionContextLocked();
-        state_ = WifiP2pState::kIdle;
-      } else if ((operation == "cancelConnect" || operation == "removeGroup") &&
-                 state_ == WifiP2pState::kDisconnecting) {
+      std::scoped_lock lock(state_mutex_);
+      if ((operation == "connect" && state_ == WifiP2pState::kConnecting) ||
+          ((operation == "cancelConnect" || operation == "removeGroup") &&
+           state_ == WifiP2pState::kDisconnecting)) {
         ++connection_generation_;
         ResetConnectionContextLocked();
         state_ = WifiP2pState::kIdle;
@@ -818,7 +816,7 @@ void AndroidWifiP2pManager::StartConnectTimerOnLoop(uint64_t gen) {
         }
         jni_zero::ScopedJavaGlobalRef<jobject> bridge;
         {
-          std::lock_guard<std::mutex> lock(state_mutex_);
+          std::scoped_lock lock(state_mutex_);
           if (connection_generation_ != gen ||
               state_ != WifiP2pState::kConnecting) {
             return;
@@ -850,7 +848,7 @@ void AndroidWifiP2pManager::StartIpResolutionTimerOnLoop(uint64_t gen) {
         }
         bool timed_out = false;
         {
-          std::lock_guard<std::mutex> lock(state_mutex_);
+          std::scoped_lock lock(state_mutex_);
           if (connection_generation_ == gen &&
               state_ == WifiP2pState::kGroupFormed &&
               !reported_go_ip_unsupported_) {
@@ -875,7 +873,7 @@ void AndroidWifiP2pManager::ScheduleGroupRefreshOnLoop(uint64_t gen) {
         }
         jni_zero::ScopedJavaGlobalRef<jobject> bridge;
         {
-          std::lock_guard<std::mutex> lock(state_mutex_);
+          std::scoped_lock lock(state_mutex_);
           if (connection_generation_ != gen ||
               state_ != WifiP2pState::kGroupFormed ||
               reported_go_ip_unsupported_) {

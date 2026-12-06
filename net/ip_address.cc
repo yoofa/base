@@ -248,12 +248,11 @@ bool IPFromString(const std::string& str, IPAddress* out) {
   if (inet_pton(AF_INET, str.c_str(), &addr) == 1) {
     *out = IPAddress(addr);
     return true;
-  } else {
-    in6_addr addr6{};
-    if (inet_pton(AF_INET6, str.c_str(), &addr6) == 1) {
-      *out = IPAddress(addr6);
-      return true;
-    }
+  }
+  in6_addr addr6{};
+  if (inet_pton(AF_INET6, str.c_str(), &addr6) == 1) {
+    *out = IPAddress(addr6);
+    return true;
   }
   return false;
 }
@@ -424,16 +423,18 @@ int IPAddressPrecedence(const IPAddress& ip) {
     }
     if (IPIsV4Mapped(ip)) {
       return 30;
-    } else if (IPIs6To4(ip)) {
-      return 20;
-    } else if (IPIsTeredo(ip)) {
-      return 10;
-    } else if (IPIsV4Compatibility(ip) || IPIsSiteLocal(ip) || IPIs6Bone(ip)) {
-      return 1;
-    } else {
-      // A 'normal' IPv6 address.
-      return 40;
     }
+    if (IPIs6To4(ip)) {
+      return 20;
+    }
+    if (IPIsTeredo(ip)) {
+      return 10;
+    }
+    if (IPIsV4Compatibility(ip) || IPIsSiteLocal(ip) || IPIs6Bone(ip)) {
+      return 1;
+    }
+    // A 'normal' IPv6 address.
+    return 40;
   }
   return 0;
 }
@@ -449,7 +450,7 @@ IPAddress TruncateIP(const IPAddress& ip, int length) {
     if (length == 0) {
       return IPAddress(INADDR_ANY);
     }
-    int mask = (0xFFFFFFFF << (32 - length));
+    const uint32_t mask = (0xFFFFFFFFU << (32 - length));
     uint32_t host_order_ip = NetworkToHost32(ip.ipv4().s_addr);
     in_addr masked{};
     masked.s_addr = HostToNetwork32(host_order_ip & mask);
@@ -559,7 +560,7 @@ int CountIPMaskBits(const IPAddress& mask) {
     zeroes -= 1;
   }
 
-  return bits + (32 - zeroes);
+  return bits + static_cast<int>(32U - zeroes);
 }
 
 }  // namespace net

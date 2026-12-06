@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/android/jni/jni_string.h"
@@ -36,7 +37,7 @@ using ave::base::net::wifi_p2p::WifiP2pPeer;
 using ave::base::net::wifi_p2p::WifiP2pWpsMethod;
 
 std::string BytesToHexLocal(const std::vector<uint8_t>& bytes) {
-  static constexpr char kHex[] = "0123456789abcdef";
+  static constexpr std::string_view kHex = "0123456789abcdef";
   std::string out;
   out.reserve(bytes.size() * 2);
   for (uint8_t b : bytes) {

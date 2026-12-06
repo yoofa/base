@@ -32,7 +32,7 @@ namespace wifi_p2p {
 
 class AndroidWifiP2pManager final : public WifiP2pManager {
  public:
-  explicit AndroidWifiP2pManager(const WifiP2pConfig& config);
+  explicit AndroidWifiP2pManager(WifiP2pConfig config);
   ~AndroidWifiP2pManager() override;
 
   AndroidWifiP2pManager(const AndroidWifiP2pManager&) = delete;
