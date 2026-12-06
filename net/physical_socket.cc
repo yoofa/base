@@ -112,6 +112,11 @@ SocketAddress PhysicalSocket::GetRemoteAddress() const {
 }
 
 int32_t PhysicalSocket::Bind(const SocketAddress& addr) {
+  if (type_ == SOCK_STREAM && socket_fd_ >= 0) {
+    int32_t reuse = 1;
+    ::setsockopt(socket_fd_, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+  }
+
   sockaddr_in saddr{};
   addr.ToSockAddr(&saddr);
 

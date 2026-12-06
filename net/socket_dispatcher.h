@@ -54,6 +54,7 @@ class SocketDispatcher : public PhysicalSocket, public Dispatcher {
   void RemoveFromServer();
 
   bool registered_;
+  bool listening_;
 };
 
 }  // namespace net

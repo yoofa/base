@@ -9,8 +9,10 @@ import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 
 import org.jni_zero.CalledByNative;
+import org.jni_zero.JniType;
 
 import java.net.InetAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -132,7 +134,38 @@ public final class MdnsManager implements AutoCloseable {
     }
 
     @CalledByNative
+    private void registerServiceFieldsFromNative(
+            long operationId,
+            @JniType("std::string") String serviceName,
+            @JniType("std::string") String serviceType,
+            int port,
+            @JniType("std::vector<std::string>") String[] txtKeys,
+            @JniType("std::vector<std::string>") String[] txtValues) {
+        Map<String, byte[]> txt = new LinkedHashMap<>();
+        int count = txtKeys != null ? txtKeys.length : 0;
+        for (int i = 0; i < count; i++) {
+            String key = txtKeys[i];
+            if (key == null || key.isEmpty()) {
+                continue;
+            }
+            String val =
+                    (txtValues != null && i < txtValues.length && txtValues[i] != null)
+                            ? txtValues[i]
+                            : "";
+            txt.put(key, val.getBytes(StandardCharsets.UTF_8));
+        }
+        MdnsServiceInfo info =
+                new MdnsServiceInfo(serviceName, serviceType, "local.", "", null, port, txt);
+        registerServiceFromNative(operationId, info);
+    }
+
+    @CalledByNative
     private void registerServiceFromNative(long operationId, MdnsServiceInfo service) {
+        if (nsdManager == null) {
+            MdnsManagerBridge.onRegistrationResult(
+                    nativeMdnsManager, operationId, service, -1, false);
+            return;
+        }
         NsdServiceInfo nsdService = toNsdServiceInfo(service);
         NsdManager.RegistrationListener listener =
                 new NsdManager.RegistrationListener() {
@@ -170,6 +203,7 @@ public final class MdnsManager implements AutoCloseable {
 
                     @Override
                     public void onUnregistrationFailed(NsdServiceInfo failed, int error) {
+                        nativeRegistrations.remove(operationId);
                         MdnsManagerBridge.onRegistrationResult(
                                 nativeMdnsManager,
                                 operationId,
@@ -179,13 +213,25 @@ public final class MdnsManager implements AutoCloseable {
                     }
                 };
         nativeRegistrations.put(operationId, listener);
-        nsdManager.registerService(nsdService, NsdManager.PROTOCOL_DNS_SD, listener);
+        try {
+            nsdManager.registerService(nsdService, NsdManager.PROTOCOL_DNS_SD, listener);
+        } catch (IllegalArgumentException e) {
+            nativeRegistrations.remove(operationId);
+            MdnsManagerBridge.onRegistrationResult(
+                    nativeMdnsManager, operationId, service, -1, false);
+        }
     }
 
     @CalledByNative
     private void unregisterServiceFromNative(long operationId) {
-        NsdManager.RegistrationListener listener = nativeRegistrations.get(operationId);
-        if (listener != null) nsdManager.unregisterService(listener);
+        NsdManager.RegistrationListener listener = nativeRegistrations.remove(operationId);
+        if (listener != null && nsdManager != null) {
+            try {
+                nsdManager.unregisterService(listener);
+            } catch (IllegalArgumentException ignored) {
+                // Listener was already unregistered or failed registration.
+            }
+        }
     }
 
     public void discoverServices(String serviceType, DiscoveryListener listener) {
@@ -244,7 +290,11 @@ public final class MdnsManager implements AutoCloseable {
     private static NsdServiceInfo toNsdServiceInfo(MdnsServiceInfo service) {
         NsdServiceInfo result = new NsdServiceInfo();
         result.setServiceName(service.getServiceName());
-        result.setServiceType(service.getServiceType());
+        String type = service.getServiceType();
+        if (type != null && type.endsWith(".")) {
+            type = type.substring(0, type.length() - 1);
+        }
+        result.setServiceType(type);
         result.setPort(service.getPort());
         for (Map.Entry<String, byte[]> entry : service.getTxtRecords().entrySet()) {
             result.setAttribute(entry.getKey(), entry.getValue());

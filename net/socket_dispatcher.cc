@@ -18,13 +18,15 @@ namespace net {
 SocketDispatcher::SocketDispatcher(PhysicalSocketServer* ss,
                                    int32_t family,
                                    int32_t type)
-    : PhysicalSocket(ss, family, type), registered_(false) {}
+    : PhysicalSocket(ss, family, type), registered_(false), listening_(false) {}
 
 SocketDispatcher::SocketDispatcher(PhysicalSocketServer* ss,
                                    int32_t socket_fd,
                                    int32_t family,
                                    int32_t type)
-    : PhysicalSocket(ss, socket_fd, family, type), registered_(false) {}
+    : PhysicalSocket(ss, socket_fd, family, type),
+      registered_(false),
+      listening_(false) {}
 
 SocketDispatcher::~SocketDispatcher() {
   RemoveFromServer();
@@ -49,6 +51,7 @@ int32_t SocketDispatcher::Connect(const SocketAddress& addr) {
 int32_t SocketDispatcher::Listen(int32_t backlog) {
   int32_t result = PhysicalSocket::Listen(backlog);
   if (result == 0) {
+    listening_ = true;
     MaybeAddToServer();
   }
   return result;
@@ -76,6 +79,7 @@ Socket* SocketDispatcher::Accept(SocketAddress* paddr) {
 }
 
 int32_t SocketDispatcher::Close() {
+  listening_ = false;
   RemoveFromServer();
   return PhysicalSocket::Close();
 }
@@ -91,7 +95,9 @@ bool SocketDispatcher::IsDescriptorClosed() {
 uint32_t SocketDispatcher::GetRequestedEvents() {
   uint32_t events = 0;
 
-  if (GetState() == CS_CONNECTING) {
+  if (listening_) {
+    events |= DE_READ;
+  } else if (GetState() == CS_CONNECTING) {
     // For connecting sockets, we need both read and write events
     // to detect connection completion or failure
     events |= DE_READ | DE_WRITE | DE_CONNECT;
@@ -114,7 +120,7 @@ void SocketDispatcher::OnEvent(uint32_t events, int32_t error) {
   }
 
   // Handle connection completion
-  if ((events & DE_CONNECT) && GetState() == CS_CONNECTING) {
+  if (!listening_ && (events & DE_CONNECT) && GetState() == CS_CONNECTING) {
     OnConnectComplete();
     if (GetState() == CS_CONNECTED) {
       SignalConnectEvent(this);
@@ -124,22 +130,13 @@ void SocketDispatcher::OnEvent(uint32_t events, int32_t error) {
     }
   }
 
-  // Handle read events
+  // Handle read events (includes accept on listening sockets)
   if (events & DE_READ) {
-    // FIXME(youfa): check if this is a listening socket and handle accept
-    // events accordingly
-    // NOLINTBEGIN(bugprone-branch-clone)
-    if (type_ == SOCK_STREAM && GetState() == CS_CONNECTING) {
-      // For TCP listening sockets, this is an accept event
-      SignalReadEvent(this);
-    } else {
-      SignalReadEvent(this);
-    }
-    // NOLINTEND(bugprone-branch-clone)
+    SignalReadEvent(this);
   }
 
   // Handle write events
-  if (events & DE_WRITE) {
+  if (!listening_ && (events & DE_WRITE)) {
     SignalWriteEvent(this);
   }
 
@@ -150,9 +147,14 @@ void SocketDispatcher::OnEvent(uint32_t events, int32_t error) {
 }
 
 void SocketDispatcher::MaybeAddToServer() {
-  if (!registered_ && socket_server_ && GetSocketFD() >= 0) {
+  if (!socket_server_ || GetSocketFD() < 0) {
+    return;
+  }
+  if (!registered_) {
     socket_server_->Add(this);
     registered_ = true;
+  } else {
+    socket_server_->Update(this);
   }
 }
 

@@ -2,8 +2,12 @@
 
 #include "base/net/mdns/mdns_manager.h"
 
+#include <poll.h>
+#include <sys/socket.h>
+
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -32,6 +36,19 @@ constexpr char kLocalDomain[] = "local.";
 constexpr char kDnsSdServicesType[] = "_services._dns-sd._udp.";
 constexpr char kDnsSdServicesQueryName[] = "_services._dns-sd._udp.local.";
 constexpr size_t kPacketWords = 512;
+
+bool EqualsIgnoreCase(std::string_view a, std::string_view b) {
+  if (a.size() != b.size()) {
+    return false;
+  }
+  for (size_t i = 0; i < a.size(); ++i) {
+    if (std::tolower(static_cast<unsigned char>(a[i])) !=
+        std::tolower(static_cast<unsigned char>(b[i]))) {
+      return false;
+    }
+  }
+  return true;
+}
 
 class DiscoveryState;
 class RegistrationState;
@@ -251,12 +268,20 @@ class RegistrationState final
   bool Start() {
     sockaddr_in address{};
     address.sin_family = AF_INET;
-    address.sin_addr.s_addr = INADDR_ANY;
+    address.sin_addr.s_addr =
+        has_ipv4_ ? a_record_.data.a.addr.sin_addr.s_addr : INADDR_ANY;
     address.sin_port = htons(MDNS_PORT);
     socket_ = mdns_socket_open_ipv4(&address);
+    if (socket_ < 0 && has_ipv4_) {
+      address.sin_addr.s_addr = INADDR_ANY;
+      socket_ = mdns_socket_open_ipv4(&address);
+    }
     if (socket_ < 0) {
       return false;
     }
+    // RFC 6762 Section 11: mDNS multicast packets must use IP TTL 255.
+    const unsigned char ttl = 255;
+    ::setsockopt(socket_, IPPROTO_IP, IP_MULTICAST_TTL, &ttl, sizeof(ttl));
     manager_->io_thread->socket_server()->Add(this);
     Announce(false);
     if (callbacks_.on_registered) {
@@ -289,7 +314,17 @@ class RegistrationState final
   uint32_t GetRequestedEvents() override { return DE_READ; }
 
   void OnEvent(uint32_t events, int32_t error) override {
-    if (error == 0 && (events & DE_READ) && socket_ >= 0) {
+    if (error != 0 || !(events & DE_READ) || socket_ < 0) {
+      return;
+    }
+    // Drain all queued datagrams because PhysicalSocketServer uses EPOLLET.
+    while (socket_ >= 0) {
+      struct pollfd pfd{};
+      pfd.fd = socket_;
+      pfd.events = POLLIN;
+      if (::poll(&pfd, 1, 0) <= 0 || (pfd.revents & POLLIN) == 0) {
+        break;
+      }
       mdns_socket_listen(socket_, buffer_.data(), sizeof(buffer_),
                          &RegistrationState::RecordCallback, this);
     }
@@ -350,8 +385,11 @@ class RegistrationState final
     }
   }
 
-  std::vector<mdns_record_t> AdditionalRecords() const {
-    std::vector<mdns_record_t> records = {srv_record_};
+  std::vector<mdns_record_t> AdditionalRecords(bool include_srv = true) const {
+    std::vector<mdns_record_t> records;
+    if (include_srv) {
+      records.push_back(srv_record_);
+    }
     if (has_ipv4_) {
       records.push_back(a_record_);
     }
@@ -416,21 +454,26 @@ class RegistrationState final
     };
     if ((record_type == MDNS_RECORDTYPE_PTR ||
          record_type == MDNS_RECORDTYPE_ANY) &&
-        query_name == kDnsSdServicesQueryName) {
+        EqualsIgnoreCase(query_name, kDnsSdServicesQueryName)) {
       answer(registration->dns_sd_ptr_record_, {});
     } else if ((record_type == MDNS_RECORDTYPE_PTR ||
                 record_type == MDNS_RECORDTYPE_ANY) &&
-               query_name == registration->service_type_name_) {
-      answer(registration->ptr_record_, registration->AdditionalRecords());
+               EqualsIgnoreCase(query_name, registration->service_type_name_)) {
+      answer(registration->ptr_record_, registration->AdditionalRecords(true));
     } else if ((record_type == MDNS_RECORDTYPE_SRV ||
+                record_type == MDNS_RECORDTYPE_TXT ||
                 record_type == MDNS_RECORDTYPE_ANY) &&
-               query_name == registration->instance_name_) {
-      answer(registration->srv_record_, registration->AdditionalRecords());
-    } else if (record_type == MDNS_RECORDTYPE_A && registration->has_ipv4_ &&
-               query_name == registration->host_name_) {
+               EqualsIgnoreCase(query_name, registration->instance_name_)) {
+      answer(registration->srv_record_, registration->AdditionalRecords(false));
+    } else if ((record_type == MDNS_RECORDTYPE_A ||
+                record_type == MDNS_RECORDTYPE_ANY) &&
+               registration->has_ipv4_ &&
+               EqualsIgnoreCase(query_name, registration->host_name_)) {
       answer(registration->a_record_, {});
-    } else if (record_type == MDNS_RECORDTYPE_AAAA && registration->has_ipv6_ &&
-               query_name == registration->host_name_) {
+    } else if ((record_type == MDNS_RECORDTYPE_AAAA ||
+                record_type == MDNS_RECORDTYPE_ANY) &&
+               registration->has_ipv6_ &&
+               EqualsIgnoreCase(query_name, registration->host_name_)) {
       answer(registration->aaaa_record_, {});
     }
     return 0;

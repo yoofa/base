@@ -23,6 +23,11 @@ std::unique_ptr<MdnsManager> CreatePlatformMdnsManager(
 std::unique_ptr<MdnsManager> CreateAndroidMdnsManagerFromJava(
     JNIEnv* env,
     const jni_zero::JavaRef<jobject>& java_manager);
+
+void OnAndroidMdnsRegistrationResult(MdnsManager* manager,
+                                     uint64_t operation_id,
+                                     int32_t error_code,
+                                     bool unregistered);
 #endif
 
 }  // namespace ave::base::net::mdns
