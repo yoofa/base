@@ -1,6 +1,7 @@
 #include "base/data_source/cached_data_source.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <limits>
 #include <utility>
@@ -38,7 +39,7 @@ status_t CachedDataSource::GetSize(off64_t* size) {
 
 int32_t CachedDataSource::Flags() {
   std::scoped_lock lock(source_mutex_);
-  return source_->Flags() | kIsCachingDataSource;
+  return source_->Flags() | kIsCachingDataSource | kSeekable;
 }
 
 std::string CachedDataSource::GetUri() {
@@ -81,7 +82,64 @@ void CachedDataSource::ExtendPrefetchLocked() {
   }
 }
 
+ssize_t CachedDataSource::Read(void* data, size_t size) {
+  std::scoped_lock reader(read_mutex_);
+  const ssize_t count = ReadAtLocked(position_, data, size);
+  if (count > 0) {
+    position_ += count;
+  }
+  return count;
+}
+
+ssize_t CachedDataSource::Seek(off64_t offset, int whence) {
+  std::scoped_lock reader(read_mutex_);
+  off64_t origin = 0;
+  switch (whence) {
+    case SEEK_SET:
+      break;
+    case SEEK_CUR:
+      origin = position_;
+      break;
+    case SEEK_END: {
+      const status_t status = GetSize(&origin);
+      if (status != OK) {
+        return status;
+      }
+      break;
+    }
+    default:
+      return BAD_VALUE;
+  }
+
+  if (origin < 0 || offset < -origin ||
+      offset > std::numeric_limits<off64_t>::max() - origin) {
+    return BAD_VALUE;
+  }
+  const off64_t position = origin + offset;
+  if (!std::in_range<ssize_t>(position)) {
+    return BAD_VALUE;
+  }
+  position_ = position;
+  return static_cast<ssize_t>(position);
+}
+
+status_t CachedDataSource::GetPosition(off64_t* position) {
+  if (!position) {
+    return BAD_VALUE;
+  }
+  std::scoped_lock reader(read_mutex_);
+  *position = position_;
+  return OK;
+}
+
 ssize_t CachedDataSource::ReadAt(off64_t offset, void* data, size_t size) {
+  std::scoped_lock reader(read_mutex_);
+  return ReadAtLocked(offset, data, size);
+}
+
+ssize_t CachedDataSource::ReadAtLocked(off64_t offset,
+                                       void* data,
+                                       size_t size) {
   if (offset < 0 ||
       std::cmp_greater(size, std::numeric_limits<off64_t>::max() - offset) ||
       size > static_cast<size_t>(std::numeric_limits<ssize_t>::max())) {
@@ -91,7 +149,6 @@ ssize_t CachedDataSource::ReadAt(off64_t offset, void* data, size_t size) {
     return 0;
   }
 
-  std::scoped_lock reader(read_mutex_);
   std::unique_lock lock(mutex_);
   if (!closed_ && !worker_.joinable()) {
     worker_ = std::thread(&CachedDataSource::Run, this);

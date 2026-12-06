@@ -13,14 +13,18 @@
 
 namespace ave::base {
 
-// Adds bounded background read-ahead to a random-access data source.
+// Adds bounded background read-ahead and a sequential cursor to a
+// random-access data source. ReadAt does not move the cursor.
 class CachedDataSource final : public DataSource {
  public:
   explicit CachedDataSource(std::shared_ptr<DataSource> source);
   ~CachedDataSource() override;
 
   status_t InitCheck() const override;
+  ssize_t Read(void* data, size_t size) override;
   ssize_t ReadAt(off64_t offset, void* data, size_t size) override;
+  ssize_t Seek(off64_t offset, int whence) override;
+  status_t GetPosition(off64_t* position) override;
   status_t GetSize(off64_t* size) override;
   int32_t Flags() override;
   std::string GetUri() override;
@@ -34,12 +38,14 @@ class CachedDataSource final : public DataSource {
   };
 
   std::list<Block>::iterator FindBlockLocked(off64_t offset);
+  ssize_t ReadAtLocked(off64_t offset, void* data, size_t size);
   void ExtendPrefetchLocked();
   void Run();
 
   const std::shared_ptr<DataSource> source_;
   mutable std::mutex source_mutex_;
   std::mutex read_mutex_;
+  off64_t position_ = 0;  // Guarded by read_mutex_.
   std::mutex mutex_;
   std::condition_variable changed_;
   std::list<Block> blocks_;
