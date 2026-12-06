@@ -7,6 +7,7 @@ package io.github.yoofa;
 import android.content.Context;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
+import android.util.Log;
 
 import org.jni_zero.CalledByNative;
 import org.jni_zero.JniType;
@@ -55,11 +56,26 @@ public final class MdnsManager implements AutoCloseable {
         void onFailed(MdnsServiceInfo service, int error);
     }
 
+    private static final String TAG = "MdnsManager";
+
+    private static final class RegistrationHandle {
+        final String serviceType;
+        final String serviceName;
+        NsdManager.RegistrationListener listener;
+        boolean registered;
+        boolean unregisterRequested;
+        boolean unregisterSent;
+
+        RegistrationHandle(String serviceType, String serviceName) {
+            this.serviceType = serviceType;
+            this.serviceName = serviceName;
+        }
+    }
+
     private final NsdManager nsdManager;
     // Native-originated operations are retained here because NsdManager stops
     // operations by listener identity rather than by a numeric handle.
-    private final Map<Long, NsdManager.RegistrationListener> nativeRegistrations =
-            new ConcurrentHashMap<>();
+    private final Map<Long, RegistrationHandle> nativeRegistrations = new ConcurrentHashMap<>();
     private long nativeMdnsManager;
 
     private MdnsManager(Context context) {
@@ -167,10 +183,36 @@ public final class MdnsManager implements AutoCloseable {
             return;
         }
         NsdServiceInfo nsdService = toNsdServiceInfo(service);
+        RegistrationHandle handle =
+                new RegistrationHandle(nsdService.getServiceType(), nsdService.getServiceName());
         NsdManager.RegistrationListener listener =
                 new NsdManager.RegistrationListener() {
                     @Override
                     public void onServiceRegistered(NsdServiceInfo registered) {
+                        boolean unregisterNow;
+                        synchronized (handle) {
+                            handle.registered = true;
+                            unregisterNow = handle.unregisterRequested && !handle.unregisterSent;
+                            if (unregisterNow) {
+                                handle.unregisterSent = true;
+                            }
+                        }
+                        Log.i(
+                                TAG,
+                                "onServiceRegistered: "
+                                        + registered.getServiceName()
+                                        + "."
+                                        + registered.getServiceType()
+                                        + (unregisterNow ? " (deferred unregister)" : ""));
+                        if (unregisterNow) {
+                            nativeRegistrations.remove(operationId, handle);
+                            try {
+                                nsdManager.unregisterService(this);
+                            } catch (IllegalArgumentException e) {
+                                Log.w(TAG, "Deferred unregisterService failed", e);
+                            }
+                            return;
+                        }
                         MdnsManagerBridge.onRegistrationResult(
                                 nativeMdnsManager,
                                 operationId,
@@ -181,7 +223,13 @@ public final class MdnsManager implements AutoCloseable {
 
                     @Override
                     public void onRegistrationFailed(NsdServiceInfo failed, int error) {
-                        nativeRegistrations.remove(operationId);
+                        Log.w(
+                                TAG,
+                                "onRegistrationFailed: "
+                                        + failed.getServiceType()
+                                        + " error="
+                                        + error);
+                        nativeRegistrations.remove(operationId, handle);
                         MdnsManagerBridge.onRegistrationResult(
                                 nativeMdnsManager,
                                 operationId,
@@ -192,7 +240,13 @@ public final class MdnsManager implements AutoCloseable {
 
                     @Override
                     public void onServiceUnregistered(NsdServiceInfo unregistered) {
-                        nativeRegistrations.remove(operationId);
+                        Log.i(
+                                TAG,
+                                "onServiceUnregistered: "
+                                        + unregistered.getServiceName()
+                                        + "."
+                                        + unregistered.getServiceType());
+                        nativeRegistrations.remove(operationId, handle);
                         MdnsManagerBridge.onRegistrationResult(
                                 nativeMdnsManager,
                                 operationId,
@@ -203,7 +257,13 @@ public final class MdnsManager implements AutoCloseable {
 
                     @Override
                     public void onUnregistrationFailed(NsdServiceInfo failed, int error) {
-                        nativeRegistrations.remove(operationId);
+                        Log.w(
+                                TAG,
+                                "onUnregistrationFailed: "
+                                        + failed.getServiceType()
+                                        + " error="
+                                        + error);
+                        nativeRegistrations.remove(operationId, handle);
                         MdnsManagerBridge.onRegistrationResult(
                                 nativeMdnsManager,
                                 operationId,
@@ -212,11 +272,20 @@ public final class MdnsManager implements AutoCloseable {
                                 true);
                     }
                 };
-        nativeRegistrations.put(operationId, listener);
+        handle.listener = listener;
+        nativeRegistrations.put(operationId, handle);
         try {
+            Log.i(
+                    TAG,
+                    "registerService: "
+                            + nsdService.getServiceName()
+                            + "."
+                            + nsdService.getServiceType()
+                            + " port="
+                            + nsdService.getPort());
             nsdManager.registerService(nsdService, NsdManager.PROTOCOL_DNS_SD, listener);
         } catch (IllegalArgumentException e) {
-            nativeRegistrations.remove(operationId);
+            nativeRegistrations.remove(operationId, handle);
             MdnsManagerBridge.onRegistrationResult(
                     nativeMdnsManager, operationId, service, -1, false);
         }
@@ -224,13 +293,33 @@ public final class MdnsManager implements AutoCloseable {
 
     @CalledByNative
     private void unregisterServiceFromNative(long operationId) {
-        NsdManager.RegistrationListener listener = nativeRegistrations.remove(operationId);
-        if (listener != null && nsdManager != null) {
-            try {
-                nsdManager.unregisterService(listener);
-            } catch (IllegalArgumentException ignored) {
-                // Listener was already unregistered or failed registration.
+        RegistrationHandle handle = nativeRegistrations.get(operationId);
+        if (handle == null || nsdManager == null) {
+            return;
+        }
+        boolean unregisterNow;
+        synchronized (handle) {
+            handle.unregisterRequested = true;
+            unregisterNow = handle.registered && !handle.unregisterSent;
+            if (unregisterNow) {
+                handle.unregisterSent = true;
             }
+        }
+        if (unregisterNow) {
+            nativeRegistrations.remove(operationId, handle);
+            try {
+                Log.i(TAG, "unregisterService: " + handle.serviceName + "." + handle.serviceType);
+                nsdManager.unregisterService(handle.listener);
+            } catch (IllegalArgumentException e) {
+                Log.w(TAG, "unregisterService ignored", e);
+            }
+        } else {
+            Log.i(
+                    TAG,
+                    "unregisterService deferred until registered: "
+                            + handle.serviceName
+                            + "."
+                            + handle.serviceType);
         }
     }
 

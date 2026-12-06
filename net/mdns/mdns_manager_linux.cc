@@ -403,9 +403,13 @@ class RegistrationState final
   void Announce(bool goodbye) {
     const std::vector<mdns_record_t> additional = AdditionalRecords();
     if (goodbye) {
-      mdns_goodbye_multicast(socket_, buffer_.data(), sizeof(buffer_),
-                             ptr_record_, nullptr, 0, additional.data(),
-                             additional.size());
+      // Send goodbye (TTL=0) twice to reduce the chance of Wi-Fi UDP multicast
+      // loss leaving stale entries in peer caches (RFC 6762 Section 10.1).
+      for (int i = 0; i < 2; ++i) {
+        mdns_goodbye_multicast(socket_, buffer_.data(), sizeof(buffer_),
+                               ptr_record_, nullptr, 0, additional.data(),
+                               additional.size());
+      }
     } else {
       mdns_announce_multicast(socket_, buffer_.data(), sizeof(buffer_),
                               ptr_record_, nullptr, 0, additional.data(),
