@@ -94,7 +94,6 @@ class TaskRunnerStdlib final : public TaskRunnerBase {
                       TaskOrder>
       task_queue_;
 
-  bool Looping();
   void ProcessTask();
   AVE_DISALLOW_COPY_AND_ASSIGN(TaskRunnerStdlib);
 };
@@ -177,17 +176,16 @@ void TaskRunnerStdlib::PostDelayedTaskAndWait(std::unique_ptr<Task> task,
   }
 }
 
-bool TaskRunnerStdlib::Looping() {
-  std::scoped_lock guard(mutex_);
-  return !need_quit_;
-}
-
 void TaskRunnerStdlib::ProcessTask() {
-  while (Looping()) {
+  for (;;) {
     std::unique_ptr<Task> task;
     std::shared_ptr<std::promise<void>> promise;
     {
       std::unique_lock<std::mutex> l(mutex_);
+      // Destruct must not signal between the quit check and either wait.
+      if (need_quit_) {
+        return;
+      }
       if (task_queue_.empty()) {
         task_condition_.wait(l);
         continue;

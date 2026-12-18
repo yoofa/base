@@ -36,6 +36,14 @@ std::unique_ptr<TaskRunnerBase, TaskRunnerDeleter> CreateTaskRunner(
   return factory->CreateTaskRunner(name.c_str(), priority);
 }
 
+TEST_P(TaskRunnerTest, ShutdownAfterLastTask) {
+  const auto factory = GetParam()();
+  for (int i = 0; i < 100; ++i) {
+    TaskRunner runner(CreateTaskRunner(factory, "Shutdown"));
+    runner.PostTaskAndWait([] {});
+  }
+}
+
 TEST_P(TaskRunnerTest, PostATask) {
   std::unique_ptr<TaskRunnerFactory> factory = GetParam()();
   auto runner =
