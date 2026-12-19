@@ -8,10 +8,11 @@
 #ifndef HTTP_CONNECTION_H
 #define HTTP_CONNECTION_H
 
+#include <functional>
+#include <span>
 #include <string>
 #include <unordered_map>
 
-#include "base/constructor_magic.h"
 #include "base/errors.h"
 
 namespace ave {
@@ -26,14 +27,22 @@ class HTTPConnection {
       const char* uri,
       const std::unordered_map<std::string, std::string>& headers) = 0;
 
+  // Synchronously deliver a single GET body in order. The span is valid
+  // only during the callback. INVALID_OPERATION means no stream was opened.
+  using StreamSink = std::function<bool(std::span<const uint8_t>)>;
+  virtual status_t Stream(const char*,
+                          const std::unordered_map<std::string, std::string>&,
+                          const StreamSink&) {
+    return INVALID_OPERATION;
+  }
   virtual void Disconnect() = 0;
   virtual ssize_t ReadAt(off64_t offset, void* data, size_t size) = 0;
   virtual off64_t GetSize() = 0;
   virtual status_t GetMIMEType(std::string& mime_type) = 0;
   virtual status_t GetUri(std::string& uri) = 0;
 
- private:
-  AVE_DISALLOW_COPY_AND_ASSIGN(HTTPConnection);
+  HTTPConnection(const HTTPConnection&) = delete;
+  HTTPConnection& operator=(const HTTPConnection&) = delete;
 };
 
 }  // namespace net

@@ -11,6 +11,7 @@
 #include <memory>
 #include <string>
 
+#include "base/constructor_magic.h"
 #include "base/net/http/http_connection.h"
 
 namespace ave {

@@ -29,6 +29,9 @@ class CurlHttpConnection : public HTTPConnection {
   bool Connect(
       const char* uri,
       const std::unordered_map<std::string, std::string>& headers) override;
+  status_t Stream(const char* uri,
+                  const std::unordered_map<std::string, std::string>& headers,
+                  const StreamSink& sink) override;
   void Disconnect() override;
   ssize_t ReadAt(off64_t offset, void* data, size_t size) override;
   off64_t GetSize() override;
@@ -49,7 +52,7 @@ class CurlHttpConnection : public HTTPConnection {
     std::vector<char> data;
   };
 
-  bool FetchBlock(off64_t offset);
+  bool FetchBlock(off64_t offset, const StreamSink* sink = nullptr);
 
   CURL* curl_;
   std::string uri_;
@@ -58,8 +61,6 @@ class CurlHttpConnection : public HTTPConnection {
   off64_t content_length_ = -1;
   bool connected_ = false;
   std::array<Block, 2> cache_;
-
-  AVE_DISALLOW_COPY_AND_ASSIGN(CurlHttpConnection);
 };
 
 }  // namespace net

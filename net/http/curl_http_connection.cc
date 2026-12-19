@@ -25,6 +25,7 @@ constexpr std::string_view kContentRange = "Content-Range:";
 struct Transfer {
   off64_t offset = 0;
   std::vector<char>& data;
+  const HTTPConnection::StreamSink* sink = nullptr;
   int status = 0;
   off64_t start = -1;
   off64_t end = -1;
@@ -106,12 +107,28 @@ void CurlHttpConnection::Disconnect() {
   cache_ = {};
 }
 
-bool CurlHttpConnection::FetchBlock(off64_t offset) {
+status_t CurlHttpConnection::Stream(
+    const char* uri,
+    const std::unordered_map<std::string, std::string>& headers,
+    const StreamSink& sink) {
+  if (!curl_ || !uri || !sink) {
+    return BAD_VALUE;
+  }
+  Disconnect();
+  uri_ = uri;
+  request_headers_ = headers;
+  const bool ok = FetchBlock(0, &sink);
+  Disconnect();
+  return ok ? OK : UNKNOWN_ERROR;
+}
+bool CurlHttpConnection::FetchBlock(off64_t offset, const StreamSink* sink) {
   Block& block = cache_.back();
   block.offset = -1;
   block.data.clear();
-  block.data.reserve(kBlockSize);
-  Transfer transfer{.offset = offset, .data = block.data};
+  if (!sink) {
+    block.data.reserve(kBlockSize);
+  }
+  Transfer transfer{.offset = offset, .data = block.data, .sink = sink};
   const off64_t end =
       offset +
       std::min(kBlockSize - 1, std::numeric_limits<off64_t>::max() - offset);
@@ -138,7 +155,9 @@ bool CurlHttpConnection::FetchBlock(off64_t offset) {
   curl_easy_setopt(curl_, CURLOPT_CONNECTTIMEOUT, 10L);
   curl_easy_setopt(curl_, CURLOPT_LOW_SPEED_LIMIT, 1L);
   curl_easy_setopt(curl_, CURLOPT_LOW_SPEED_TIME, 10L);
-  curl_easy_setopt(curl_, CURLOPT_RANGE, range.c_str());
+  if (!sink) {
+    curl_easy_setopt(curl_, CURLOPT_RANGE, range.c_str());
+  }
   curl_easy_setopt(curl_, CURLOPT_ACCEPT_ENCODING, "identity");
   curl_easy_setopt(curl_, CURLOPT_HTTPHEADER, headers);
   curl_easy_setopt(curl_, CURLOPT_HEADERFUNCTION, HeaderCallback);
@@ -149,6 +168,9 @@ bool CurlHttpConnection::FetchBlock(off64_t offset) {
   curl_easy_setopt(curl_, CURLOPT_HTTPHEADER, nullptr);
   curl_slist_free_all(headers);
 
+  if (sink) {
+    return result == CURLE_OK && transfer.status == 200;
+  }
   if (result != CURLE_OK &&
       (result != CURLE_WRITE_ERROR || !transfer.limit_reached)) {
     return false;
@@ -277,6 +299,13 @@ size_t CurlHttpConnection::WriteCallback(char* ptr,
   auto& transfer = *static_cast<Transfer*>(userdata);
   if (transfer.status != 200 && transfer.status != 206) {
     return length;
+  }
+  if (transfer.sink) {
+    return transfer.status == 200 &&
+                   (*transfer.sink)(
+                       {reinterpret_cast<const uint8_t*>(ptr), length})
+               ? length
+               : 0;
   }
   const off64_t skipped = std::min(transfer.skip, static_cast<off64_t>(length));
   transfer.skip -= skipped;
