@@ -11,6 +11,7 @@
 #include <curl/curl.h>
 
 #include <array>
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -32,6 +33,7 @@ class CurlHttpConnection : public HTTPConnection {
   status_t Stream(const char* uri,
                   const std::unordered_map<std::string, std::string>& headers,
                   const StreamSink& sink) override;
+  void Cancel() override { cancelled_.store(true); }
   void Disconnect() override;
   ssize_t ReadAt(off64_t offset, void* data, size_t size) override;
   off64_t GetSize() override;
@@ -55,6 +57,7 @@ class CurlHttpConnection : public HTTPConnection {
   bool FetchBlock(off64_t offset, const StreamSink* sink = nullptr);
 
   CURL* curl_;
+  std::atomic<bool> cancelled_{false};
   std::string uri_;
   std::string mime_type_;
   std::unordered_map<std::string, std::string> request_headers_;

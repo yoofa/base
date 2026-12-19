@@ -35,6 +35,9 @@ class HTTPConnection {
                           const StreamSink&) {
     return INVALID_OPERATION;
   }
+  // Terminal, nonblocking cancellation from any thread. The I/O thread
+  // remains responsible for Disconnect and destruction.
+  virtual void Cancel() {}
   virtual void Disconnect() = 0;
   virtual ssize_t ReadAt(off64_t offset, void* data, size_t size) = 0;
   virtual off64_t GetSize() = 0;

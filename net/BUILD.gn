@@ -87,6 +87,7 @@ ave_library("http_api") {
   sources = [
     "http/http_connection.h",
     "http/http_provider.h",
+    "http/http_request_group.h",
   ]
 }
 

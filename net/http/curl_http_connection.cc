@@ -122,6 +122,9 @@ status_t CurlHttpConnection::Stream(
   return ok ? OK : UNKNOWN_ERROR;
 }
 bool CurlHttpConnection::FetchBlock(off64_t offset, const StreamSink* sink) {
+  if (cancelled_.load()) {
+    return false;
+  }
   Block& block = cache_.back();
   block.offset = -1;
   block.data.clear();
@@ -150,6 +153,15 @@ bool CurlHttpConnection::FetchBlock(off64_t offset, const StreamSink* sink) {
     headers = next;
   }
 
+  curl_easy_setopt(curl_, CURLOPT_NOPROGRESS, 0L);
+  curl_easy_setopt(curl_, CURLOPT_XFERINFODATA, this);
+  curl_easy_setopt(
+      curl_, CURLOPT_XFERINFOFUNCTION,
+      +[](void* context, curl_off_t, curl_off_t, curl_off_t,
+          curl_off_t) -> int {
+        return static_cast<CurlHttpConnection*>(context)->cancelled_.load() ? 1
+                                                                            : 0;
+      });
   curl_easy_setopt(curl_, CURLOPT_URL, uri_.c_str());
   curl_easy_setopt(curl_, CURLOPT_FOLLOWLOCATION, 1L);
   curl_easy_setopt(curl_, CURLOPT_CONNECTTIMEOUT, 10L);
