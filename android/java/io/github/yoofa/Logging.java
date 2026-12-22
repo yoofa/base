@@ -86,9 +86,10 @@ public class Logging {
         }
     }
 
-    // Keep in sync with webrtc/rtc_base/logging.h:LoggingSeverity.
+    // Keep in sync with base/logging.h:LogSeverity.
     public enum Severity {
         LS_VERBOSE,
+        LS_DEBUG,
         LS_INFO,
         LS_WARNING,
         LS_ERROR,
