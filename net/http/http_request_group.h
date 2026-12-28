@@ -31,6 +31,11 @@ class HttpRequestGroup final : public HTTPProvider {
     return connection;
   }
 
+  bool Cancelled() {
+    std::scoped_lock lock(mutex_);
+    return cancelled_;
+  }
+
   void Cancel() {
     std::vector<std::weak_ptr<HTTPConnection>> pending;
     {

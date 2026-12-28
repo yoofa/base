@@ -9,6 +9,7 @@
 #define DATA_SOURCE_H
 
 #include <string>
+#include <utility>
 
 #include "data_source_base.h"
 
@@ -20,10 +21,13 @@ class DataSource : public DataSourceBase {
 
   bool GetUri(char* uri, size_t size) override {
     int ret = snprintf(uri, size, "%s", GetUri().c_str());
-    return ret >= 0 && static_cast<size_t>(ret) < size;
+    return ret >= 0 && std::cmp_less(ret, size);
   }
 
   virtual std::string GetMimeType() { return {"application/octet-stream"}; }
+
+  // Suppress speculative reads only. Explicit reads must still complete.
+  virtual void SetPrefetchEnabled(bool /*enabled*/) {}
 };
 }  // namespace base
 }  // namespace ave

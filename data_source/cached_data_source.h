@@ -30,6 +30,7 @@ class CachedDataSource final : public DataSource {
   std::string GetUri() override;
   std::string GetMimeType() override;
   void Close() override;
+  void SetPrefetchEnabled(bool enabled) override;
 
  private:
   struct Block {
@@ -55,6 +56,9 @@ class CachedDataSource final : public DataSource {
   std::optional<off64_t> eof_offset_;
   std::optional<ssize_t> fetch_error_;
   uint64_t generation_ = 0;
+  // read_mutex_ serializes clients, so only one miss can be pending.
+  std::optional<off64_t> requested_offset_;
+  bool prefetch_enabled_ = true;
   bool closed_ = false;
   std::thread worker_;
 };

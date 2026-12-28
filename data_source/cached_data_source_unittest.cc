@@ -46,9 +46,9 @@ class TestSource final : public DataSource {
     return static_cast<ssize_t>(count);
   }
 
-  bool WaitForRequest(off64_t offset) {
+  bool WaitForRequest(off64_t offset, std::chrono::milliseconds timeout = 2s) {
     std::unique_lock lock(mutex_);
-    return changed_.wait_for(lock, 2s,
+    return changed_.wait_for(lock, timeout,
                              [&] { return requests_.contains(offset); });
   }
 
@@ -65,6 +65,19 @@ class TestSource final : public DataSource {
   std::set<off64_t> requests_;
   bool released_ = false;
 };
+
+TEST(CachedDataSourceTest, DisablingPrefetchStillServesExplicitReads) {
+  auto source = std::make_shared<TestSource>();
+  CachedDataSource cache(source);
+  cache.SetPrefetchEnabled(false);
+  uint8_t byte = 0;
+  ASSERT_EQ(cache.ReadAt(0, &byte, 1), 1);
+  ASSERT_EQ(cache.ReadAt(2 * kBlock, &byte, 1), 1);
+  EXPECT_EQ(byte, 2);
+  EXPECT_FALSE(source->WaitForRequest(3 * kBlock, 100ms));
+  cache.SetPrefetchEnabled(true);
+  EXPECT_TRUE(source->WaitForRequest(3 * kBlock));
+}
 
 TEST(CachedDataSourceTest, PrefetchesAndReadsAcrossBlocks) {
   auto source = std::make_shared<TestSource>();

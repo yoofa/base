@@ -188,12 +188,14 @@ ssize_t CachedDataSource::ReadAtLocked(off64_t offset,
       fetch_error_.reset();
       ++generation_;
     }
+    requested_offset_ = offset;
     changed_.notify_all();
     changed_.wait(lock, [this, offset] {
       return closed_ || fetch_error_ ||
              (eof_offset_ && offset >= *eof_offset_) ||
              FindBlockLocked(offset) != blocks_.end();
     });
+    requested_offset_.reset();
     if (!closed_ && fetch_error_ && FindBlockLocked(offset) == blocks_.end()) {
       return *fetch_error_;
     }
@@ -202,11 +204,20 @@ ssize_t CachedDataSource::ReadAtLocked(off64_t offset,
                  : static_cast<ssize_t>(copied);
 }
 
+void CachedDataSource::SetPrefetchEnabled(bool enabled) {
+  std::scoped_lock lock(mutex_);
+  prefetch_enabled_ = enabled;
+  changed_.notify_all();
+}
+
 void CachedDataSource::Run() {
   std::unique_lock lock(mutex_);
   for (;;) {
     changed_.wait(lock, [this] {
-      return closed_ || (!fetch_error_ && fetch_offset_ < prefetch_end_ &&
+      const bool requested =
+          requested_offset_ && fetch_offset_ <= *requested_offset_;
+      return closed_ || ((prefetch_enabled_ || requested) && !fetch_error_ &&
+                         fetch_offset_ < prefetch_end_ &&
                          (!eof_offset_ || fetch_offset_ < *eof_offset_));
     });
     if (closed_) {

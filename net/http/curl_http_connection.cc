@@ -84,6 +84,15 @@ CurlHttpConnection::~CurlHttpConnection() {
 bool CurlHttpConnection::Connect(
     const char* uri,
     const std::unordered_map<std::string, std::string>& headers) {
+  if (!ConnectForRead(uri, headers)) {
+    return false;
+  }
+  connected_ = FetchBlock(0);
+  return connected_;
+}
+bool CurlHttpConnection::ConnectForRead(
+    const char* uri,
+    const std::unordered_map<std::string, std::string>& headers) {
   if (!curl_ || !uri) {
     return false;
   }
@@ -91,7 +100,7 @@ bool CurlHttpConnection::Connect(
   Disconnect();
   uri_ = uri;
   request_headers_ = headers;
-  connected_ = FetchBlock(0);
+  connected_ = true;
   return connected_;
 }
 
@@ -119,9 +128,10 @@ status_t CurlHttpConnection::Stream(
   request_headers_ = headers;
   const bool ok = FetchBlock(0, &sink);
   Disconnect();
-  return ok ? OK : UNKNOWN_ERROR;
+  return ok ? status_t{OK} : failure_;
 }
 bool CurlHttpConnection::FetchBlock(off64_t offset, const StreamSink* sink) {
+  failure_ = UNKNOWN_ERROR;
   if (cancelled_.load()) {
     return false;
   }
@@ -180,6 +190,15 @@ bool CurlHttpConnection::FetchBlock(off64_t offset, const StreamSink* sink) {
   curl_easy_setopt(curl_, CURLOPT_HTTPHEADER, nullptr);
   curl_slist_free_all(headers);
 
+  if (result == CURLE_OPERATION_TIMEDOUT) {
+    failure_ = TIMED_OUT;
+  } else if (transfer.status >= 500 || transfer.status == 408 ||
+             transfer.status == 429 || result == CURLE_COULDNT_CONNECT ||
+             result == CURLE_COULDNT_RESOLVE_HOST ||
+             result == CURLE_RECV_ERROR || result == CURLE_SEND_ERROR ||
+             result == CURLE_PARTIAL_FILE || result == CURLE_GOT_NOTHING) {
+    failure_ = -EIO;
+  }
   if (sink) {
     return result == CURLE_OK && transfer.status == 200;
   }
@@ -243,7 +262,7 @@ ssize_t CurlHttpConnection::ReadAt(off64_t offset, void* data, size_t size) {
     if (contains_offset(cache_.back())) {
       std::swap(cache_.front(), cache_.back());
     } else if (!FetchBlock(offset)) {
-      return -1;
+      return failure_;
     }
   }
 

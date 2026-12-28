@@ -27,6 +27,9 @@ class CurlHttpConnection : public HTTPConnection {
   ~CurlHttpConnection() override;
 
   // HTTPConnection implementation
+  bool ConnectForRead(
+      const char* uri,
+      const std::unordered_map<std::string, std::string>& headers) override;
   bool Connect(
       const char* uri,
       const std::unordered_map<std::string, std::string>& headers) override;
@@ -56,6 +59,7 @@ class CurlHttpConnection : public HTTPConnection {
 
   bool FetchBlock(off64_t offset, const StreamSink* sink = nullptr);
 
+  status_t failure_ = UNKNOWN_ERROR;
   CURL* curl_;
   std::atomic<bool> cancelled_{false};
   std::string uri_;

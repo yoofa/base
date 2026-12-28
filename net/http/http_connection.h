@@ -27,6 +27,14 @@ class HTTPConnection {
       const char* uri,
       const std::unordered_map<std::string, std::string>& headers) = 0;
 
+  // Random reads need no metadata probe. Providers may defer the first
+  // transfer to ReadAt so retries do not download the file prefix.
+  virtual bool ConnectForRead(
+      const char* uri,
+      const std::unordered_map<std::string, std::string>& headers) {
+    return Connect(uri, headers);
+  }
+
   // Synchronously deliver a single GET body in order. The span is valid
   // only during the callback. INVALID_OPERATION means no stream was opened.
   using StreamSink = std::function<bool(std::span<const uint8_t>)>;
