@@ -204,8 +204,14 @@ public class Logging {
     @NativeMethods
     interface Natives {
         void enableLogToDebugOutput(int nativeSeverity);
+
         void enableLogThreads();
+
         void enableLogTimeStamps();
-        void log(int severity, @JniType("std::string") String tag, @JniType("std::string") String message);
+
+        void log(
+                int severity,
+                @JniType("std::string") String tag,
+                @JniType("std::string") String message);
     }
 }

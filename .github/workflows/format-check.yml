@@ -18,6 +18,27 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Some ave-ci images omit the diff helper used by git cl format.
+      # Match the pinned Chromium buildtools revision used in the image.
+      - name: Ensure Chromium format tools are available
+        shell: bash
+        run: |
+          set -euo pipefail
+          helper="$CHROMIUM_BUILDTOOLS_PATH/clang_format/script/clang-format-diff.py"
+          binary="$CHROMIUM_BUILDTOOLS_PATH/linux64-format/clang-format"
+          if [[ ! -f "$helper" ]]; then
+            mkdir -p "$(dirname "$helper")"
+            curl -fsSL --retry 3 'https://chromium.googlesource.com/chromium/llvm-project/cfe/tools/clang-format/+/96636aa0e9f047f17447f2d45a094d0b59ed7917/clang-format-diff.py?format=TEXT' | base64 -d > "$helper"
+            echo "eb2ae4b4d94006559e75e31956469b1dd779a0820bb560fbb98e71b492b317e1  $helper" | sha256sum -c -
+          fi
+          if [[ ! -x "$binary" ]]; then
+            mkdir -p "$(dirname "$binary")"
+            curl -fsSL --retry 3 'https://storage.googleapis.com/chromium-clang-format/79a7b4e5336339c17b828de10d80611ff0f85961' -o "$binary"
+            echo "889266a51681d55bd4b9e02c9a104fa6ee22ecdfa7e8253532e5ea47e2e4cb4a  $binary" | sha256sum -c -
+            chmod +x "$binary"
+          fi
+          "$binary" --version
+
       - name: Run Format Check
         uses: yoofa/build-images/actions/format-check@master
         with:
